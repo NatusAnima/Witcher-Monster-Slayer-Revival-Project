@@ -463,6 +463,26 @@
               <label>Rzadkość potworów<select id="map-rarity"><option value="">Wszystkie</option><option value="1">Pospolity</option><option value="2">Rzadki</option><option value="3">Legendarny</option></select></label>
               <button id="map-filter-reset" class="secondary" type="button">Wyczyść filtry</button>
             </div>
+            <div id="map-place" class="map-place">
+              <button id="place-start" type="button" class="secondary">Postaw na mapie</button>
+              <fieldset id="place-fields" hidden>
+                <legend class="sr">Postaw na mapie</legend>
+                <label>Co postawić<select id="place-what">
+                  <option value="nest">Nemeton</option>
+                  <option value="monster">Potwór</option>
+                  <option value="herb">Zioło</option>
+                  <option value="quest">Znacznik zadania</option>
+                  <option value="blacksmith">Kowal</option>
+                </select></label>
+                <label id="place-choice-label"><span id="place-choice-name">Układ</span><select id="place-choice"></select></label>
+                <label id="place-family-label">Rodzina<select id="place-family"></select></label>
+                <div class="button-row">
+                  <button id="place-confirm" type="button" disabled>Postaw tutaj</button>
+                  <button id="place-cancel" type="button" class="secondary">Anuluj</button>
+                </div>
+              </fieldset>
+              <p id="place-status" class="hint" role="status"></p>
+            </div>
             <div class="map-workspace">
               <div class="map-stage">
                 <div class="map-toolbar">
@@ -601,24 +621,13 @@
             </details>
             <details id="nemeton-editor" class="placement-editor">
               <summary>Nemetony i kowal na mapie</summary>
-              <p>Nemeton zostaje w swoim miejscu po restartach, aktualizacjach i zmianach ustawień. Tutaj możesz postawić go dokładnie tam, gdzie chcesz, albo usunąć. Zmiana działa od razu na całym serwerze.</p>
+              <p>Nemeton zostaje w swoim miejscu po restartach, aktualizacjach i zmianach ustawień. Postawisz go przyciskiem „Postaw na mapie” nad mapą. Tutaj są postawione ręcznie i usunięte. Zmiana działa od razu na całym serwerze.</p>
               <p class="hint">Jedna komórka mapy mieści jeden nemeton, a postawiony zastępuje dotychczasowy. Uruchomiona gra może pokazać zmianę dopiero po ponownym uruchomieniu. Nemeton bliżej niż 30 m od znacznika zadania jest ukryty.</p>
               <p class="hint">Kowal należy do wybranego profilu. Gdy podejdziesz do niego na 350 m, zostaje na miejscu. Gra pokazuje go tylko z tej odległości, a przeniesienie widać po ponownym uruchomieniu gry. Pozostałe zadania działają bez zmian.</p>
               <p id="nemeton-status" class="inline-status" role="status" hidden></p>
               <form id="nemeton-form">
                 <fieldset id="nemeton-fields" disabled>
                   <legend class="sr">Nemetony i kowal na mapie</legend>
-                  <label>Co postawić<select id="nemeton-what"><option value="nest">Nemeton</option><option value="blacksmith">Kowal</option></select></label>
-                  <div class="placement-settings">
-                    <label>Szerokość geograficzna<input id="nemeton-lat" type="number" min="-85" max="85" step="any" required /></label>
-                    <label>Długość geograficzna<input id="nemeton-lng" type="number" min="-180" max="180" step="any" required /></label>
-                  </div>
-                  <div class="button-row">
-                    <button id="nemeton-pick" type="button" class="secondary">Wskaż na mapie</button>
-                    <button type="submit">Postaw</button>
-                    <button id="nemeton-cancel" type="button" class="secondary">Anuluj</button>
-                  </div>
-                  <p id="nemeton-pick-status" class="hint" role="status"></p>
                   <div class="section-heading"><h3>Postawione ręcznie</h3></div>
                   <div id="nemeton-pins" class="placement-controls"></div>
                   <div class="section-heading"><h3>Usunięte</h3></div>

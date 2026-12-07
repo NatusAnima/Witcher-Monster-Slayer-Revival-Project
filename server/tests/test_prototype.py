@@ -601,7 +601,7 @@ class PrototypeTests(unittest.TestCase):
         # The world folder's tuning: a built-in preset (Revival, Vanilla) with some of its values changed.
         folder = self.directory / 'world'
         folder.mkdir(exist_ok=True)
-        (folder / 'tuning.json').write_text(json.dumps({'schemaVersion': 2, 'preset': preset, 'values': values}))
+        (folder / 'tuning.json').write_text(json.dumps({'schemaVersion': 2, 'preset': preset, 'overrides': True, 'values': values}))
         if not (folder / 'world.json').exists():   # a configured world folder must hold the world policy too
             (folder / 'world.json').write_text(json.dumps({'schemaVersion': 1, 'monsterSlotsPerCell': 18}))
         return {'World__Directory': str(folder)}

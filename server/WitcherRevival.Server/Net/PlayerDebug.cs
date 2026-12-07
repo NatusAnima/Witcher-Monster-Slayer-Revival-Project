@@ -143,18 +143,89 @@ public sealed partial class PlayerService
     }
 
     /// <summary>The blacksmith's place from the dashboard: a new place id, as the game skips ids it knows.</summary>
-    public DebugOutcome MoveBlacksmith(double lat, double lng, ulong cell, int[] biomes, Action<LocalProfileStore.Profile> backup)
+    public DebugOutcome MoveBlacksmith(double lat, double lng, ulong cell, int[] biomes, Action<LocalProfileStore.Profile> backup) =>
+        MoveQuestPlace(BlacksmithKey, lat, lng, cell, biomes, backup);
+
+    /// <summary>A quest marker's place from the dashboard (one of QuestPlaces, or the blacksmith): a new place id, as the
+    /// game skips ids it knows.</summary>
+    public DebugOutcome MoveQuestPlace(string key, double lat, double lng, ulong cell, int[] biomes, Action<LocalProfileStore.Profile> backup)
     {
-        if (profiles.Snapshot().Player is null) throw new DebugRefusal("This profile uses the legacy format, which has no quests.");
-        var place = new LocalProfileStore.StoryPlace($"lab-story-{BlacksmithKey}-{Guid.NewGuid():N}", lat, lng, biomes, cell);
+        var snapshot = profiles.Snapshot();
+        if (snapshot.Player is null) throw new DebugRefusal("This profile uses the legacy format, which has no quests.");
+        bool smith = key == BlacksmithKey;
+        if (!smith && !QuestPlaceKeys(snapshot).Any(q => q.Key == key))
+            throw new DebugRefusal("That quest step is not on the map now. Reload the list.");
+        var place = new LocalProfileStore.StoryPlace($"lab-story-{key}-{Guid.NewGuid():N}", lat, lng, biomes, cell);
+        var saved = profiles.DebugUpdate(p =>
+        {
+            var all = new Dictionary<string, LocalProfileStore.StoryPlace>(p.StoryPlaces ?? new()) { [key] = place };
+            if (smith) all[BlacksmithDiscoveredKey] = place;
+            return p with { StoryPlaces = all };
+        }, backup, markDebug: false);
+        log.LogInformation("Quest place moved key={Key} revision={Revision}", key, saved.Revision);
+        return new DebugOutcome(saved.Revision, [], Live, smith ? "The blacksmith stands here now. The game shows it at its next start."
+            : "The quest marker stands here now. The game shows it at its next start.");
+    }
+
+    /// <summary>The quest markers the dashboard can move, with their quest's name and saved place.</summary>
+    public object QuestPlaces()
+    {
+        var snapshot = profiles.Snapshot();
+        var saved = snapshot.Player?.StoryPlaces;
+        return QuestPlaceKeys(snapshot).Select(q => new
+        {
+            key = q.Key, quest = q.Quest,
+            place = saved?.GetValueOrDefault(q.Key) is { } at ? new { lat = at.Lat, lng = at.Lng } : null,
+        }).ToList();
+    }
+
+    // How long a placed monster or herb waits to be beaten or picked.
+    private const long PlacedSeconds = 30 * 86_400;
+
+    /// <summary>A monster (What: a world species) or herb (What: WorldHerbs.Types) at an exact spot for this player, until
+    /// beaten or picked (or PlacedSeconds). The map's answer serves it on a place of its own (PlacedOn).</summary>
+    public DebugOutcome Place(string kind, int what, double lat, double lng, ulong cell, int[] biomes, Action<LocalProfileStore.Profile> backup)
+    {
+        var snapshot = profiles.Snapshot();
+        if (snapshot.Player is null) throw new DebugRefusal("This profile uses the legacy format, which has no map.");
+        string name = kind switch
+        {
+            "monster" => WorldBestiary.Of(what)?.Name ?? throw new ArgumentException("Choose a monster of the world bestiary."),
+            "herb" => WorldHerbs.Types.FirstOrDefault(t => t.Id == what).Slug ?? throw new ArgumentException("Choose a herb."),
+            _ => throw new ArgumentException("Place a monster or a herb."),
+        };
+        long now = UnixSeconds();
+        // Bit 57 keeps the ids apart from world monsters (61), herbs (60) and nemeta (59).
+        var thing = new LocalProfileStore.PlacedThing(kind, what, Random.Shared.NextInt64(1L << 56) | 1L << 57,
+            new LocalProfileStore.StoryPlace($"lab-placed-{Guid.NewGuid():N}", lat, lng, biomes, cell), now, now + PlacedSeconds);
         var saved = profiles.DebugUpdate(p => p with
         {
-            StoryPlaces = new Dictionary<string, LocalProfileStore.StoryPlace>(
-                p.StoryPlaces ?? new Dictionary<string, LocalProfileStore.StoryPlace>())
-                { [BlacksmithKey] = place, [BlacksmithDiscoveredKey] = place },
-        }, backup, markDebug: false);
-        log.LogInformation("Blacksmith moved revision={Revision}", saved.Revision);
-        return new DebugOutcome(saved.Revision, [], Live, "The blacksmith stands here now. The game shows it at its next start.");
+            Placed = Unbeaten(p, now).Append(thing).ToList(),
+        }, backup);
+        log.LogInformation("Placed kind={Kind} what={What} instance={Instance} revision={Revision}", kind, what, thing.InstanceId, saved.Revision);
+        return new DebugOutcome(saved.Revision, [], Live, $"{(kind == "monster" ? "The monster" : "The herb")} ({name}) waits here until " +
+            $"{(kind == "monster" ? "beaten" : "picked")}. The game shows it when it next loads this part of the map (restart it to be sure).");
+    }
+
+    /// <summary>The player's placed monsters and herbs still waiting: not beaten, picked or past their time.</summary>
+    private static IEnumerable<LocalProfileStore.PlacedThing> Unbeaten(LocalProfileStore.PlayerState player, long now) =>
+        (player.Placed ?? []).Where(x => x.Until > now && player.KilledInstances?.ContainsKey(x.InstanceId) != true);
+
+    /// <summary>The placed monsters and herbs of the given cells, remembered for encounters and GatherHerb.</summary>
+    private (List<LocalProfileStore.PlacedThing> All, List<WorldSpawns.Spawn> Monsters, List<WorldHerbs.Herb> Herbs) PlacedOn(
+        LocalProfileStore.Profile snapshot, IReadOnlyCollection<PlayableLocations.Cell> cells, long now)
+    {
+        if (snapshot.Player is not { Placed.Count: > 0 } player) return ([], [], []);
+        var all = Unbeaten(player, now).Where(x => cells.Any(c => c.Id == x.Place.CellId)).ToList();
+        var monsters = all.Where(x => x.Kind == "monster").Select(x => new WorldSpawns.Spawn(x.InstanceId, x.What,
+            WorldBestiary.Of(x.What)?.Difficulty ?? 1, x.Place.Id, x.Place.CellId!.Value, x.At * 1000, (int)(x.Until - x.At))).ToList();
+        var herbs = all.Where(x => x.Kind == "herb").Select(x => new WorldHerbs.Herb(x.InstanceId, x.What, x.Place.Id, x.Place.CellId!.Value)).ToList();
+        lock (worldGate)
+        {
+            foreach (var monster in monsters) worldSpawns[monster.InstanceId] = monster;
+            foreach (var herb in herbs) worldHerbs[herb.InstanceId] = herb;
+        }
+        return (all, monsters, herbs);
     }
 
     /// <summary>The blacksmith's saved place for the dashboard, and the node his marker carries.</summary>
@@ -241,22 +312,31 @@ public sealed partial class PlayerService
 
     // New places for the quests in progress and the givers of the quests on offer: the playable places nearest the player's GPS
     // fix (else the loaded area's centre), each place once while there are enough, with new ids so the game's map takes them.
-    private (Func<LocalProfileStore.PlayerState, LocalProfileStore.PlayerState?>, string) QuestsHere()
+    /// <summary>The places on the map of the quests in progress or on offer (the tutorial's stay beside the player), with
+    /// their quest's name.</summary>
+    private static List<(string Key, string Quest)> QuestPlaceKeys(LocalProfileStore.Profile snapshot)
     {
-        var snapshot = profiles.Snapshot();
-        var keys = new List<string>();
+        var keys = new List<(string Key, string Quest)>();
+        string Name(int quest) => AllQuests.FirstOrDefault(q => q.Id == quest).Name ?? $"Quest {quest}";
         if (SeasonOne(snapshot) is { } story)
         {
             foreach (var node in StoryEngine.Active(story, snapshot.Facts, StoryNow(story)).Where(n => !n.BesidePlayer))
                 for (int copy = 0; copy < Math.Max(1, node.Copies); copy++)
-                    keys.Add(node.PlaceOf ?? StoryPlaceKey(node, copy));
-            keys.AddRange(StoryEngine.Available(story, snapshot.Facts).Select(q => StoryEngine.RootOf(q.Id)?.Key).OfType<string>());
+                    keys.Add((node.PlaceOf ?? StoryPlaceKey(node, copy), Name(node.Quest)));
+            foreach (var q in StoryEngine.Available(story, snapshot.Facts))
+                if (StoryEngine.RootOf(q.Id)?.Key is { } key) keys.Add((key, Name(q.Id)));
         }
-        else if (Reconstruction.JointVentureNodes(snapshot.QuestStage, snapshot.Player!.StoryDone) is { } nodes)
-            keys.AddRange(nodes.Select(n => n.Key));
+        else if (snapshot.Player is not null && Reconstruction.JointVentureNodes(snapshot.QuestStage, snapshot.Player.StoryDone) is { } nodes)
+            keys.AddRange(nodes.Select(n => (n.Key, "A Joint Venture")));
         else if (snapshot.QuestStage is { } stage && Reconstruction.StoryDistance(stage) is not null)
-            keys.Add(stage);
-        keys = keys.Distinct().ToList();
+            keys.Add((stage, "Prologue"));
+        return keys.DistinctBy(k => k.Key).ToList();
+    }
+
+    private (Func<LocalProfileStore.PlayerState, LocalProfileStore.PlayerState?>, string) QuestsHere()
+    {
+        var snapshot = profiles.Snapshot();
+        var keys = QuestPlaceKeys(snapshot).Select(k => k.Key).ToList();
         if (keys.Count == 0) throw new DebugRefusal("No quest in progress or on offer has a place on the map (the tutorial's stay beside the player).");
         var area = playable.Area;
         var cells = area.Count == 0 ? null : playable.Cells(area, 0);

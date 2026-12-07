@@ -126,6 +126,17 @@ class TuningApiTests(unittest.TestCase):
         self.assertEqual((state['values']['inventory.startSize'], state['values']['exp.percent']), (250, 150))
         self.assertEqual(json.loads((self.world / 'tuning.json').read_text())['schemaVersion'], 2)
 
+    def test_a_built_in_preset_takes_this_versions_values(self):
+        # Revival chosen under 0.4.0 saved its values then (daily tasks 200 %); 0.5.1's Revival pays 150 %
+        defaults = {d['key']: d['default'] for d in self.request('tuning')[1]['definitions']}
+        self.world.mkdir(parents=True, exist_ok=True)
+        (self.world / 'tuning.json').write_text(json.dumps({'schemaVersion': 2, 'preset': 'revival',
+                                                            'values': dict(defaults, **{'tasks.goldPercent': 200})}))
+        self.restart()
+        state = self.request('tuning')[1]
+        self.assertEqual((state['preset'], state['values']['tasks.goldPercent']), ('revival', 150))
+        self.assertEqual(json.loads((self.world / 'tuning.json').read_text())['values'], defaults)   # for the placement service
+
     def test_the_rewards_page_saves_into_the_players_preset(self):
         status, page = self.request('rewards')
         self.assertEqual((status, page['preset'], page['builtIn']), (200, 'revival', True))

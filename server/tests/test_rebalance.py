@@ -73,12 +73,12 @@ class RebalanceTests(TaskTests):
         task = next(iter(tasks))
         gold = next(d['gold'] for d in self.kills(1) if d['id'] == task)
         rows = {r['id']: r['reward'] for r in self.static(server)['daily_quests']}
-        self.assertEqual(rows[task], 2 * gold)                   # tasks.goldPercent 200 in the panel's row
+        self.assertEqual(rows[task], round(1.5 * gold))          # tasks.goldPercent 150 in the panel's row
         self.fight(c)
         before, items = self.player_info(c), self.inventory(c)
         self.assertEqual(self.claim(c, task)[0], 0)
         after, items_after = self.player_info(c), self.inventory(c)
-        self.assertEqual((after['gold'] - before['gold'], after['exp'] - before['exp']), (2 * gold, 200))
+        self.assertEqual((after['gold'] - before['gold'], after['exp'] - before['exp']), (round(1.5 * gold), 200))
         count = lambda inv: sum(sum(m.values()) for k, m in inv.items() if k != 'bag')
         self.assertEqual(count(items_after) - count(items), 1)   # one item from the daily pool
 
@@ -488,6 +488,13 @@ class RebalanceTests(TaskTests):
         c = seed(300, [])
         self.assertEqual(c.rpc(2002)[0], 1)
         self.assertEqual(self.player_info(c)['gold'], 300)
+        # The details' button names its skill (0.5.1): Aard's rank, Shock Wave and Aard Intensity (which need it) come back
+        # for one fee; Quen and Muscle Memory stay.
+        c = seed(300, [37, 39, 82, 44, 38, 4])
+        reply = Reader(c.rpc(2002, struct.pack('>i', 37)))
+        self.assertEqual((reply.byte(), reply.integer()), (1, 5 + 1 + 3 + 9))
+        self.assertEqual(self.player_info(c)['gold'], 50)
+        self.assertEqual(set(Reader(base.decode_batch(c.rpc(115))[63]).ints()) - starting, {38, 4})
 
     def test_the_late_levels_cost_more_and_keep_each_players_level(self):
         server, c = self.reconstructed()
@@ -564,7 +571,7 @@ class RebalanceTests(TaskTests):
         self.assertEqual(texts['settings'], {'combat.oilsMultiply': 1, 'quests.collectingDistance': 100,
                                              'quests.collectingUntracked': 1, 'quests.intruderAllEndings': 1,
                                              'skills.reset': 1, 'xp.deflectsAsParries': 1, 'combat.quenPerfectParry': 1,
-                                             'tasks.perfectParriesAsParries': 1})
+                                             'tasks.perfectParriesAsParries': 1, 'combat.nestSharedHealth': 1})
         self.assertFalse(any(k.startswith('ITEMS/DESCRIPTIONS/OILS/') for k in texts['append']))
         server.stop()
         server, c = self.task_server(self.kills(1), extra=self.world('vanilla', **{'spawns.wikiOccurrences': 0}))
@@ -580,7 +587,7 @@ class RebalanceTests(TaskTests):
         self.assertEqual(texts['settings'], {'combat.oilsMultiply': 0, 'quests.collectingDistance': 200,
                                              'quests.collectingUntracked': 0, 'quests.intruderAllEndings': 0,
                                              'skills.reset': 0, 'xp.deflectsAsParries': 0, 'combat.quenPerfectParry': 0,
-                                             'tasks.perfectParriesAsParries': 0})
+                                             'tasks.perfectParriesAsParries': 0, 'combat.nestSharedHealth': 0})
 
     def test_the_blacksmiths_sharpening_raises_melee_damage(self):
         # s01_blacksmith (id 1), which his story graph adds for an hour: ImproveAttackPower (41), Tuning combat.blacksmithDamage

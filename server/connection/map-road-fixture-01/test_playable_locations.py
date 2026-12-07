@@ -534,10 +534,14 @@ class NemetonSpotTests(unittest.TestCase):
         self.assertEqual(ok["pins"][0]["cell"], str(self.cell))
         self.assertEqual(ok["removed"], [])                  # a pin wins over the removal of its own cell
         self.assertEqual(check(removed=[str(self.cell), str(self.cell)])["removed"], [str(self.cell)])
+        lineup = check(pins=[dict(id="a", lat=lat, lng=lng, template="den", family=7)])["pins"][0]
+        self.assertEqual((lineup["template"], lineup["family"]), ("den", 7))     # a chosen line-up (0.5.1)
         for bad in (dict(pins=[dict(id="a", lat=lat, lng=lng), dict(id="b", lat=near[0], lng=near[1])]),
                     dict(pins=[dict(id="a", lat=91, lng=0)]), dict(pins=[dict(id="a", lat=float("nan"), lng=0)]),
                     dict(pins=[dict(id="a b", lat=0, lng=0)]), dict(pins=[dict(id="a", lat="0", lng=0)]),
                     dict(pins=[dict(id="a", lat=0, lng=0, extra=1)]), dict(removed=[self.cell]),
+                    dict(pins=[dict(id="a", lat=0, lng=0, template="boss")]), dict(pins=[dict(id="a", lat=0, lng=0, family="7")]),
+                    dict(pins=[dict(id="a", lat=0, lng=0, family=0)]),
                     dict(removed=["12"]), dict(removed=[str(s2cells.cell_of(10, 20, 13))]), dict(extra=1)):
             with self.assertRaises(ValueError, msg=bad):
                 check(**bad)

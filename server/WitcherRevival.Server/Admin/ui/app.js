@@ -90,6 +90,9 @@
     "placement-policy": L.m("Rozmieszczenie miejsc"),
     "nemeton-pins": L.m("Nemetony na mapie"),
     "profile-blacksmith": L.m("Przeniesienie kowala"),
+    "profile-quest-place": L.m("Przeniesienie znacznika zadania"),
+    "profile-place-monster": L.m("Postawienie potwora"),
+    "profile-place-herb": L.m("Postawienie zioła"),
     weather: L.m("Polityka pogody"),
     "daily-rotation": L.m("Rotacja dzienna"),
     "hunt-policy": L.m("Zasada stempli"),
@@ -114,6 +117,9 @@
     "placement-policy": L.m("Ustawienia całego serwera. Zapis działa od następnej północy UTC. Dotychczasowe dni i spotkania zachowują swoje miejsca."),
     "nemeton-pins": L.m("Zmiana działa od razu na całym serwerze. Uruchomiona gra może pokazać ją dopiero po ponownym uruchomieniu."),
     "profile-blacksmith": L.m("Uruchom grę ponownie, aby zobaczyć kowala w nowym miejscu."),
+    "profile-quest-place": L.m("Uruchom grę ponownie, aby zobaczyć znacznik w nowym miejscu."),
+    "profile-place-monster": L.m("Potwór czeka w tym miejscu, aż go pokonasz. Uruchom grę ponownie, aby go zobaczyć."),
+    "profile-place-herb": L.m("Zioło czeka w tym miejscu, aż je zbierzesz. Uruchom grę ponownie, aby je zobaczyć."),
     "distance-policy": L.m("Tryb dotyczy nowych sesji klientów GPS. Uruchom LAB ponownie. Profile z aktywną ochroną pozostają chronione także po wybraniu obserwacji."),
     "spawn-balance": L.m("Zmiany dotyczą nowych generacji zwykłych potworów na całym serwerze. Dotychczasowe spotkania wygasają naturalnie w ciągu 30 minut. Restart nie jest potrzebny."),
     news: L.m("Gracze otrzymają listę przy kolejnym otwarciu „Co nowego”."),
@@ -197,7 +203,7 @@
     catalogueData = null,
     mapData = null,
     mapContext = null, placementData = null, placementDraft = null, placementPreview = null,
-    nemetonData = null, blacksmithData = null, nemetonPlacing = null, nemetonDraft = null,
+    nemetonData = null, blacksmithData = null, placing = null, placeDraft = null, questPlaces = [],
     gpsData = null,
     gpsPolicy = null,
     gpsRequest = 0,
@@ -375,6 +381,7 @@
       return;
     }
     notice(L.errorMessage(e), true);
+    if (placing) L.text($("place-status"), L.errorMessage(e));   // beside the map too: the notice is at the top of the page
     if (e.status === 409 && path && !path.startsWith("profiles/"))
       $("notice").append(
         button(L.m("Porównaj aktualny zapis"), () => showConflict(path)),
@@ -2002,6 +2009,16 @@
           el("li", L.join(L.join(taskCondition(t), " · "), rewardLabel(t))),
         );
       a.append(list);
+      // The game shows one event at a time: one not started can change or go, a running one can end sooner (TaskCatalog).
+      if (now < e.start)
+        a.append(button(L.m("Edytuj"), () => editEvent(e), "secondary"),
+          button(L.m("Usuń"), () => changeEvent(t => { t.events = t.events.filter(x => x.id !== e.id); },
+            L.m("Usunąć to wydarzenie? Zmiana działa po ponownym uruchomieniu serwera i gry.")), "secondary"));
+      else if (now <= e.end)
+        a.append(button(L.m("Zakończ teraz"), () => changeEvent(t => {
+          const x = t.events.find(x => x.id === e.id);
+          if (x) x.end = Math.max(Math.floor(Date.now() / 1000), x.start + 1);
+        }, L.m("Zakończyć to wydarzenie? Skończy się po ponownym uruchomieniu serwera i gry. Gracze zachowają zdobyte nagrody.")), "secondary"));
       $("events").append(a);
     }
     if (!d.timed.document.events.length)
@@ -2082,6 +2099,34 @@
       body.append(tr);
     }
   }
+  // A change to one event of the draft, staged at once (it applies when the server and the game restart).
+  function changeEvent(change, question) {
+    if (!window.confirm(question)) return;
+    try {
+      const draft = JSON.parse($("task-catalogue").value);
+      change(draft.timed);
+      $("task-catalogue").value = JSON.stringify(draft, null, 2);
+      $("stage-form").requestSubmit();
+    } catch (e) {
+      reportError(e);
+    }
+  }
+  let editingEvent = null;   // the event (not started) the composer changes
+  function editEvent(e) {
+    const local = (t) => { const d = new Date(t * 1000); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); };
+    // Its task was made from a daily task: the one of the same kind and filters, if any.
+    const shape = (t) => JSON.stringify([t.type, t.item_type, t.fights, t.monsters, t.items, t.actions, t.quests, t.outputs, t.window_seconds]);
+    const template = taskData.daily.document.tasks.find(t => shape(t) === shape(e.tasks[0] || {}));
+    editingEvent = e.id;
+    $("event-name").value = e.name;
+    $("event-start").value = local(e.start);
+    $("event-end").value = local(e.end);
+    $("event-target").value = e.tasks[0]?.target ?? 10;
+    $("event-gold").value = e.gold;
+    if (template) $("event-template").value = String(template.id);
+    L.text($("event-submit"), L.m("Zapisz zmiany wydarzenia w wersji roboczej"));
+    $("event-composer").scrollIntoView({block:"start"});
+  }
   function buildEventComposer() {
     let form = $("event-composer");
     if (form) return;
@@ -2135,6 +2180,7 @@
       "secondary",
     );
     submit.type = "submit";
+    submit.id = "event-submit";
     form.append(submit);
     form.addEventListener("input", () => markDirty("event-composer"));
     form.addEventListener("submit", (event) => {
@@ -2149,10 +2195,14 @@
           throw new L.Error(
             L.m("Koniec wydarzenia musi być późniejszy niż początek."),
           );
-        if (draft.timed.events.some((e) => start <= e.end && end >= e.start))
+        const edited = draft.timed.events.find((e) => e.id === editingEvent),
+          clash = draft.timed.events.find((e) => e !== edited && start <= e.end && end >= e.start);
+        if (clash)
           throw new L.Error(
-            L.m(
-              "Termin nakłada się na istniejące wydarzenie. Wybierz inny przedział.",
+            L.join(
+              L.m("Termin nakłada się na wydarzenie „"), clash.name, L.m("” ("), date(clash.start * 1000), " — ",
+              date(clash.end * 1000),
+              L.m("). Gra pokazuje jedno wydarzenie naraz: wybierz inny termin, edytuj lub usuń tamto wydarzenie albo zakończ je wcześniej."),
             ),
           );
         const all = [
@@ -2160,7 +2210,7 @@
             ...draft.trinkets.trinkets,
             ...draft.timed.events.flatMap((e) => e.tasks),
           ],
-          id = Math.max(12000, ...all.map((x) => x.id)) + 1,
+          id = edited?.tasks[0]?.id ?? Math.max(12000, ...all.map((x) => x.id)) + 1,
           template = taskData.daily.document.tasks.find(
             (t) => t.id === Number($("event-template").value),
           ),
@@ -2173,7 +2223,7 @@
             rewards: [],
           };
         const e = {
-          id: Math.max(30000, ...draft.timed.events.map((x) => x.id)) + 1,
+          id: edited?.id ?? Math.max(30000, ...draft.timed.events.map((x) => x.id)) + 1,
           name: $("event-name").value.trim(),
           start,
           end,
@@ -2181,7 +2231,10 @@
           tasks: [task],
           rewards: [],
         };
-        draft.timed.events.push(e);
+        if (edited) draft.timed.events[draft.timed.events.indexOf(edited)] = e;
+        else draft.timed.events.push(e);
+        editingEvent = null;
+        L.text($("event-submit"), L.m("Dodaj do wersji roboczej katalogu"));
         $("task-catalogue").value = JSON.stringify(draft, null, 2);
         dirtyForms.delete("event-composer");
         markDirty("stage-form");
@@ -2447,7 +2500,7 @@
       if (!id) throw new L.Error(L.m("Wybierz i pobierz obszar."));
       const result = await api("profiles/" + encodeURIComponent(id) + "/blacksmith", {method:"POST",body:JSON.stringify({lat,lng})});
       await finish(result, "nemeton-form", null);
-      stopNemetonPlacing();
+      stopPlacing(result);
       await loadBlacksmith();
     }, "profiles/" + id + "/blacksmith");
   }
@@ -2472,7 +2525,7 @@
     for (const pin of nemetonData?.document.pins || []) {
       const row = el("div", null, "nemeton-row");
       row.append(el("code", pin.lat.toFixed(6) + ", " + pin.lng.toFixed(6)),
-        button(L.m("Przenieś"), () => startNemetonPlacing(pin.cell), "secondary"),
+        button(L.m("Przenieś"), () => startPlacing("nest", pin.cell), "secondary"),
         button(L.m("Odepnij"), () => changeNemetonPins(d => { d.pins = d.pins.filter(x => x.id !== pin.id); }), "secondary"),
         button(L.m("Usuń"), () => changeNemetonPins(d => {
           d.pins = d.pins.filter(x => x.id !== pin.id);
@@ -2490,7 +2543,7 @@
       const row = el("div", null, "nemeton-row");
       row.append(el("span", L.m("Kowal")),
         el("code", blacksmithData.place.lat.toFixed(6) + ", " + blacksmithData.place.lng.toFixed(6)),
-        button(L.m("Przenieś"), () => startNemetonPlacing(null, "blacksmith"), "secondary"));
+        button(L.m("Przenieś"), () => startPlacing("blacksmith"), "secondary"));
       pins.append(row);
     }
     if (!pins.children.length) pins.append(el("p", L.m("Brak"), "muted"));
@@ -2504,37 +2557,98 @@
       const result = await api("nemeton-pins", {method:"PUT",body:JSON.stringify({revision:nemetonData.revision,document:next})});
       let current = null; try { current = await api("nemeton-pins"); } catch {}
       await finish(result, "nemeton-form", "nemeton-pins", current);
-      stopNemetonPlacing();
+      stopPlacing(result);
       await loadNemetonPins();
       if (selectedPoint && !mapData?.points?.some(p => p.id === selectedPoint && !nemetonReplaced(p))) selectedPoint = null;
       renderMapSelection(); renderMapTable(); drawMap();
     }, "nemeton-pins");
   }
-  function startNemetonPlacing(moveFrom = null, what = null) {
-    nemetonPlacing = {moveFrom};
-    nemetonDraft = null;
-    if (what || moveFrom) $("nemeton-what").value = what || "nest";
-    $("nemeton-editor").open = true;
+  // "Place on the map", the bar above the map: what goes where the map is tapped, confirmed beside the map. A nemeton's move
+  // was confirmed in the editor far below it and seemed to do nothing on a phone (0.5.1 field report).
+  const lineupNames = {pack:L.m("Stado"), hunter:L.m("Łowca"), rivals:L.m("Rywale"), twin:L.m("Bliźniacze bossy"),
+    den:L.m("Legendarne legowisko")};
+  const herbNames = {1:L.m("Niebieskie ziele"), 2:L.m("Czerwone ziele"), 3:L.m("Fioletowe ziele"), 4:L.m("Białe ziele"),
+    5:L.m("Żółte ziele")};
+  async function startPlacing(what = null, moveFrom = null) {
+    placing = {moveFrom};
+    placeDraft = null;
+    if (what) $("place-what").value = what;
+    $("place-start").hidden = true;
+    $("place-fields").hidden = false;
+    $("place-confirm").disabled = true;
     $("world-map").classList.add("map-placing");
-    L.text($("nemeton-pick-status"), L.m("Kliknij dokładne miejsce na mapie. Możesz kliknąć ponownie, aby je poprawić."));
-    $("nemeton-lat").value = ""; $("nemeton-lng").value = "";
-    $("world-map").scrollIntoView({block:"nearest"});
+    L.text($("place-status"), L.m("Dotknij dokładnego miejsca na mapie. Możesz dotknąć ponownie, aby je poprawić."));
+    $("map-place").scrollIntoView({block:"nearest"});
     drawMap();
+    await placeChoices();
   }
-  function stopNemetonPlacing() {
-    nemetonPlacing = null; nemetonDraft = null;
+  // The second list follows what is placed: a nemeton's line-up (and family), the species, the herb, the quest marker.
+  async function placeChoices() {
+    const what = $("place-what").value, choice = $("place-choice"), family = $("place-family"),
+      pin = nemetonData?.document.pins.find(x => x.cell === placing?.moveFrom);
+    const fill = (select, rows) => select.replaceChildren(...rows.map(([value, text]) => L.option(text, value)));
+    $("place-family-label").hidden = what !== "nest";
+    $("place-choice-label").hidden = what === "blacksmith";
+    L.text($("place-choice-name"), {nest:L.m("Układ"), monster:L.m("Gatunek"), herb:L.m("Rodzaj"), quest:L.m("Zadanie")}[what] || "");
+    if (what === "nest") {
+      fill(choice, [["", L.m("Losowy")], ...Object.entries(lineupNames)]);
+      fill(family, [["", L.m("Losowa")], ...Object.entries(familyNames)]);
+      choice.value = pin?.template || ""; family.value = pin?.family ? String(pin.family) : "";
+    } else if (what === "monster")
+      fill(choice, [...(balanceData?.species || [])].sort((a, b) => a.name.localeCompare(b.name))
+        .map(row => [row.monsterId, L.join(row.name, " · ", rarityNames[row.rarity] || row.rarity)]));
+    else if (what === "herb") fill(choice, Object.entries(herbNames));
+    else if (what === "quest") {
+      const id = $("map-profile").value;
+      try { questPlaces = id ? await api("profiles/" + encodeURIComponent(id) + "/quest-places") : []; } catch { questPlaces = []; }
+      fill(choice, questPlaces.map(q => [q.key, L.join(q.quest, " · ", q.key)]));
+      if (!questPlaces.length) L.text($("place-status"), L.m("Ten profil nie ma teraz żadnego zadania z miejscem na mapie."));
+    }
+  }
+  function stopPlacing(result = null) {
+    placing = null; placeDraft = null;
+    $("place-start").hidden = false;
+    $("place-fields").hidden = true;
     $("world-map").classList.remove("map-placing");
-    L.text($("nemeton-pick-status"), "");
-    $("nemeton-lat").value = ""; $("nemeton-lng").value = "";
+    // The outcome stays in the bar, beside the map: the notice is at the top of the page.
+    const r = result?.receipt;
+    L.text($("place-status"), r ? L.join(labels[r.outcome] || r.outcome, " · ", actionLabels[r.action] || r.action, ". ",
+      effects[r.action] || r.effect || "") : "");
     drawMap();
   }
-  function pickNemetonSpot(e) {
+  function pickSpot(e) {
     // The map's viewBox is its size in pixels: the inverse of drawMap's projection.
     const box = $("world-map").getBoundingClientRect(), {lat, lng, scale, cosine} = mapCamera;
-    nemetonDraft = {lat:Number((lat - (e.clientY - box.top - box.height / 2) / scale).toFixed(6)),
+    placeDraft = {lat:Number((lat - (e.clientY - box.top - box.height / 2) / scale).toFixed(6)),
       lng:Number((lng + (e.clientX - box.left - box.width / 2) / (scale * cosine)).toFixed(6))};
-    $("nemeton-lat").value = nemetonDraft.lat; $("nemeton-lng").value = nemetonDraft.lng;
+    $("place-confirm").disabled = false;
+    L.text($("place-status"), L.join(L.m("Wybrane miejsce: "), placeDraft.lat.toFixed(5) + ", " + placeDraft.lng.toFixed(5),
+      L.m(". Naciśnij „Postaw tutaj”.")));
     drawMap();
+  }
+  function confirmPlace() {
+    if (!placeDraft) return;
+    const what = $("place-what").value, choice = $("place-choice").value, {lat, lng} = placeDraft, id = $("map-profile").value,
+      moveFrom = placing?.moveFrom;
+    if (what === "nest" && !nemetonData) return L.text($("place-status"), L.m("Ustawienia nemetonów są niedostępne."));
+    if (what === "nest") return changeNemetonPins(d => {
+      // The moved nemeton leaves its old cell; the service drops the removal if the new spot is in the same cell.
+      if (moveFrom) { d.pins = d.pins.filter(x => x.cell !== moveFrom); d.removed.push(moveFrom); }
+      const pin = {id:"pin-" + Date.now(), lat, lng};
+      if (choice) pin.template = choice;
+      if ($("place-family").value) pin.family = Number($("place-family").value);
+      d.pins.push(pin);
+    });
+    if (what === "blacksmith") return moveBlacksmith(lat, lng);
+    const path = "profiles/" + encodeURIComponent(id) + (what === "quest" ? "/quest-place" : "/place");
+    return busy($("map-place"), async () => {
+      if (!id) throw new L.Error(L.m("Wybierz i pobierz obszar."));
+      if (!choice) throw new L.Error(L.m("Wybierz, co postawić."));
+      const body = what === "quest" ? {key:choice, lat, lng} : {kind:what, what:Number(choice), lat, lng};
+      const result = await api(path, {method:"POST", body:JSON.stringify(body)});
+      await finish(result, "map-place", null);
+      stopPlacing(result);
+    }, path);
   }
   function drawNemetonPins(svg, project, layers) {
     if (layers.has("nest")) for (const pin of nemetonData?.document.pins || []) {
@@ -2545,8 +2659,8 @@
       const [x,y] = project(blacksmithData.place);
       svg.append(svgNode("path",{d:`M ${x} ${y-9} L ${x+8} ${y+7} L ${x-8} ${y+7} Z`,class:"map-blacksmith-pin"}));
     }
-    if (nemetonDraft && Number.isFinite(nemetonDraft.lat) && Number.isFinite(nemetonDraft.lng)) {
-      const [x,y] = project(nemetonDraft);
+    if (placeDraft) {
+      const [x,y] = project(placeDraft);
       svg.append(svgNode("circle",{cx:x,cy:y,r:10,class:"map-nemeton-draft"}),
         svgNode("path",{d:`M ${x-15} ${y} h 30 M ${x} ${y-15} v 30`,class:"map-nemeton-draft"}));
     }
@@ -3031,7 +3145,7 @@
         marker.append(svgNode("circle", {r:13, class:"map-rarity-ring rarity-"+p.rarity}));
       marker.append(shape);
       const title = svgNode("title"); L.text(title, L.join(mapPointName(p), " · ", rarityNames[p.rarity] || p.kind)); marker.append(title);
-      marker.addEventListener("click", () => { if (!mapSuppressClick && !nemetonPlacing) selectMapPoint(p); });
+      marker.addEventListener("click", () => { if (!mapSuppressClick && !placing) selectMapPoint(p); });
       svg.append(marker);
     }
     mapMetresPerUnit = 111320 / scale;
@@ -3067,14 +3181,14 @@
     if (p.kind === "nest" && nemetonData && nestCell(p)) {
       const cell = nestCell(p);
       $("map-selection").append(
-        button(L.m("Przenieś ten nemeton"), () => startNemetonPlacing(cell)),
+        button(L.m("Przenieś ten nemeton"), () => startPlacing("nest", cell)),
         button(L.m("Usuń ten nemeton"), () => changeNemetonPins(d => {
           d.pins = d.pins.filter(x => x.cell !== cell);
           d.removed.push(cell);
         }), "secondary"));
     }
     if (isBlacksmith(p))
-      $("map-selection").append(button(L.m("Przenieś kowala"), () => startNemetonPlacing(null, "blacksmith")));
+      $("map-selection").append(button(L.m("Przenieś kowala"), () => startPlacing("blacksmith")));
     if (p.kind === "monster" && balanceData?.species?.some(s => String(s.monsterId) === String(p.monsterId)))
       $("map-selection").append(button(L.m("Edytuj częstotliwość gatunku"), () => {
         setWorldTab("settings");
@@ -3961,24 +4075,10 @@
   $("label-close").addEventListener("click", closeProfileLabel);
   $("label-dialog").addEventListener("cancel", e => { e.preventDefault(); closeProfileLabel(); });
   $("placement-editor").addEventListener("toggle", drawMap);
-  $("nemeton-pick").addEventListener("click", () => startNemetonPlacing());
-  $("nemeton-cancel").addEventListener("click", stopNemetonPlacing);
-  $("nemeton-what").addEventListener("change", () => { if (nemetonPlacing) nemetonPlacing.moveFrom = null; });
-  for (const id of ["nemeton-lat", "nemeton-lng"])
-    $(id).addEventListener("input", () => {
-      nemetonDraft = {lat:$("nemeton-lat").valueAsNumber, lng:$("nemeton-lng").valueAsNumber};
-      drawMap();
-    });
-  $("nemeton-form").addEventListener("submit", e => {
-    e.preventDefault();
-    const lat = $("nemeton-lat").valueAsNumber, lng = $("nemeton-lng").valueAsNumber, moveFrom = nemetonPlacing?.moveFrom;
-    if ($("nemeton-what").value === "blacksmith") { void moveBlacksmith(lat, lng); return; }
-    void changeNemetonPins(d => {
-      // The moved nemeton leaves its old cell; the service drops the removal if the new spot is in the same cell.
-      if (moveFrom) { d.pins = d.pins.filter(x => x.cell !== moveFrom); d.removed.push(moveFrom); }
-      d.pins.push({id:"pin-" + Date.now(), lat, lng});
-    });
-  });
+  $("place-start").addEventListener("click", () => startPlacing());
+  $("place-cancel").addEventListener("click", () => stopPlacing());
+  $("place-confirm").addEventListener("click", confirmPlace);
+  $("place-what").addEventListener("change", () => { if (placing) { placing.moveFrom = null; void placeChoices(); } });
   $("placement-form").addEventListener("input", placementChanged);
   $("placement-add-area").addEventListener("click", () => addPlacement("exclusions"));
   $("placement-add-point").addEventListener("click", () => addPlacement("preferred"));
@@ -4264,7 +4364,7 @@
     $("world-map").addEventListener(name, e => {
       if (mapDrag?.id === e.pointerId) {
         // Capture retargets pointerup: resolve a tap from the current coordinates.
-        if (name === "pointerup" && !mapSuppressClick && nemetonPlacing) pickNemetonSpot(e);
+        if (name === "pointerup" && !mapSuppressClick && placing) pickSpot(e);
         else if (name === "pointerup" && !mapSuppressClick) {
           const hit = document.elementFromPoint(e.clientX,e.clientY),
             cluster = hit?.closest("[data-cluster]"), group = mapClusters.get(cluster?.dataset.cluster);

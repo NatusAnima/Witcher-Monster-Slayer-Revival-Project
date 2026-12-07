@@ -218,15 +218,19 @@ public static class WorldNests
             : places.FirstOrDefault(p => !herbs.Contains(p.Id)) ?? places.FirstOrDefault();
         if (place is null) return null;
         long id = WorldSpawns.StableHash($"{cell.Id}:{epoch}:nest:{place.Id}") & long.MaxValue;
+        // A dashboard pin may choose the family and line-up (PlayableLocations.Cell); the draws stay, so others are unchanged.
+        int? pinnedFamily = cell.NestFamily is int f && Families.Contains(f) ? f : null;
         if (Varied)
         {
             int family = Families[rng.Next(Families.Count)];
             bool legendaries = WorldBestiary.All.Any(s => s.Rarity == 3 && WorldSpawns.Allowed(s, level));
             string template = DrawTemplate(rng, Templates.Select(t => t.Slug).Where(t => t != Den || legendaries));
+            family = pinnedFamily ?? family;
+            if (Templates.Any(t => t.Slug == cell.NestTemplate)) template = cell.NestTemplate!;
             return new Nest(id | 1L << 59, place.Id, cell.Id, family, Lineup(template, family, seed, level), template);
         }
         int roll = rng.Next(Classes.Sum(c => c.Weight));
-        var nestClass = Classes.First(c => (roll -= c.Weight) < 0);
+        var nestClass = (pinnedFamily is int pinned ? ClassOf(pinned) : null) ?? Classes.First(c => (roll -= c.Weight) < 0);
         return new Nest(id | 1L << 59, place.Id, cell.Id, nestClass.Family, Monsters(nestClass, seed));
     }
 

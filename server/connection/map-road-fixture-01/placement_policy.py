@@ -111,6 +111,9 @@ class PolicyStore:
                         historyCount=len(versions), historyLimit=MAX_VERSIONS)
 
 
+NEMETON_TEMPLATES = ("pack", "hunter", "rivals", "twin", "den")
+
+
 def nemeton_pins(value, cell_level):
     """The dashboard's nemeton document, checked and normalised: a pin stands at exact coordinates and names its cell, one
     pin to a cell; a removed cell has no nemeton. A pin wins over a removal of its own cell (moving a nemeton inside it)."""
@@ -122,8 +125,11 @@ def nemeton_pins(value, cell_level):
         raise ValueError("nemeton pins count")
     rows, cells, ids = [], set(), set()
     for row in pins:
-        if not isinstance(row, dict) or not {"id", "lat", "lng"} <= set(row) <= {"id", "lat", "lng", "cell"}:
+        if not isinstance(row, dict) or not {"id", "lat", "lng"} <= set(row) <= {"id", "lat", "lng", "cell", "template", "family"}:
             raise ValueError("nemeton pin fields")
+        # A chosen line-up (WorldNests.Templates) and family (monster_families id); the game server draws what is left out.
+        if "template" in row and row["template"] not in NEMETON_TEMPLATES                 or "family" in row and (type(row["family"]) is not int or not 1 <= row["family"] <= 99):
+            raise ValueError("nemeton pin line-up")
         if not isinstance(row["id"], str) or not 1 <= len(row["id"]) <= 48 or row["id"] in ids \
                 or any(not (c.isascii() and (c.isalnum() or c in "-_")) for c in row["id"]):
             raise ValueError("nemeton pin id")
@@ -135,7 +141,8 @@ def nemeton_pins(value, cell_level):
         if cell in cells:
             raise ValueError("two nemeton pins in one cell")
         cells.add(cell); ids.add(row["id"])
-        rows.append(dict(id=row["id"], lat=round(row["lat"], 6), lng=round(row["lng"], 6), cell=str(cell)))
+        rows.append(dict(id=row["id"], lat=round(row["lat"], 6), lng=round(row["lng"], 6), cell=str(cell),
+                         **{k: row[k] for k in ("template", "family") if k in row}))
     gone = set()
     for text in removed:
         if not isinstance(text, str) or not text.isascii() or not text.isdigit() or len(text) > 20 \

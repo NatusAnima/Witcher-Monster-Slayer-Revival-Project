@@ -17,8 +17,14 @@ object Geofabrik {
     /** Geofabrik is refusing this network for now (it limits downloads per address): trying again at once only makes it worse. */
     class Limited(message: String) : IOException(message)
 
+    /**
+     * Geofabrik's redirect to the dated file names http:// (seen 2026-12-07), which Android refuses ("Cleartext HTTP traffic
+     * … not permitted"); the same file is served over https, Range requests included. Every address is asked over https.
+     */
+    private fun secure(url: String): String = URL(url).let { if (it.protocol == "http") URL("https", it.host, it.port, it.file).toString() else url }
+
     private fun open(url: String, method: String): HttpURLConnection {
-        val connection = URL(url).openConnection() as HttpURLConnection
+        val connection = URL(secure(url)).openConnection() as HttpURLConnection
         connection.requestMethod = method
         connection.instanceFollowRedirects = false
         connection.connectTimeout = 15_000
@@ -42,7 +48,7 @@ object Geofabrik {
             try {
                 val code = connection.responseCode
                 when {
-                    code in 301..308 -> url = URL(URL(url), connection.getHeaderField("Location") ?: throw IOException("a redirect without a place")).toString()
+                    code in 301..308 -> url = secure(URL(URL(url), connection.getHeaderField("Location") ?: throw IOException("a redirect without a place")).toString())
                     code == 200 -> return Extract(url, connection.contentLengthLong)
                     else -> throw refused(code)
                 }

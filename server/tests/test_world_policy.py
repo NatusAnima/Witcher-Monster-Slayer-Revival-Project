@@ -206,9 +206,9 @@ class WorldPolicyTests(base.PrototypeTests):
                 self.assertEqual(len(response['monsters']), 64*18)
                 for monster in response['monsters']: counts[rarity[monster['monster']]] += 1
             total = sum(counts.values())
-            for kind, weight in ((1, 90), (2, 9), (3, 2)):   # the default lottery (88/18/3 before 2026-10-31)
+            for kind, weight in ((1, 900), (2, 90), (3, 5)):   # the default lottery (90/9/2 before 2026-12-07, 88/18/3 before 2026-10-31)
                 # Six binomial standard deviations plus a small finite-fixture allowance.
-                expected = weight / 101
+                expected = weight / 995
                 margin = 6*(expected*(1-expected)/total)**.5 + .003
                 self.assertAlmostEqual(counts[kind]/total, expected, delta=margin,
                                        msg=f'biome={biome} rarity={kind} counts={counts}')

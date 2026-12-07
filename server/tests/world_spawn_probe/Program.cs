@@ -9,6 +9,8 @@ void Check(bool ok, string name) { if (!ok) throw new InvalidOperationException(
 WorldBestiary.Species Species(int id, int rarity, int skulls = 0, params string[] tags) =>
     new(id, "synthetic-" + id, "Synthetic", 1, rarity, skulls, 1, tags);
 var clear = new WorldSpawns.Conditions(true, false, false, false, false, false, false, false, false);
+var lottery = WorldBalance.DefaultRules;
+int firstRare = lottery.Common;
 var common = Species(1, 1);
 var rare = Species(2, 2, 1);
 var legend = Species(3, 3, 2);
@@ -20,17 +22,19 @@ var pools = new[] {
 foreach (var pool in pools) foreach (bool beginner in new[] {false, true})
 {
     var counts = new int[4];
-    for (int ticket = 0; ticket < 101; ticket++)
+    for (int ticket = 0; ticket < lottery.Total; ticket++)
         counts[WorldSpawns.DrawBalanced(pool, clear, new Tickets(ticket, 0), beginner)!.Rarity]++;
-    Check(counts.SequenceEqual(new[] {0, 90, 9, 2}), "category mass independent of species count/beginner flag");
+    Check(counts.SequenceEqual(new[] {0, lottery.Common, lottery.Rare, lottery.Legendary}),
+        "category mass independent of species count/beginner flag");
 }
 foreach (var pool in new[] {new[] {common}, new[] {rare, legend}, new[] {legend}, Array.Empty<WorldBestiary.Species>()})
 {
     var counts = new int[4];
-    for (int ticket = 0; ticket < 101; ticket++)
+    for (int ticket = 0; ticket < lottery.Total; ticket++)
         counts[WorldSpawns.DrawBalanced(pool, clear, new Tickets(ticket, 0), true)?.Rarity ?? 0]++;
-    var expected = pool.Length == 0 ? new[] {101, 0, 0, 0} : pool[0] == common ? new[] {0, 101, 0, 0}
-        : pool[0] == rare ? new[] {90, 0, 9, 2} : new[] {99, 0, 0, 2};
+    var expected = pool.Length == 0 ? new[] {lottery.Total, 0, 0, 0} : pool[0] == common ? new[] {0, lottery.Total, 0, 0}
+        : pool[0] == rare ? new[] {lottery.Common, 0, lottery.Rare, lottery.Legendary}
+        : new[] {lottery.Common + lottery.Rare, 0, 0, lottery.Legendary};
     Check(counts.SequenceEqual(expected), "missing categories never inflate legendary mass");
 }
 var hardCommon = Species(4, 1, 2);
@@ -38,12 +42,12 @@ Check(WorldSpawns.DrawBalanced(new[] {hardCommon, common, rare, legend}, clear, 
     "common beginner preference");
 Check(WorldSpawns.DrawBalanced(new[] {hardCommon}, clear, new Tickets(0, 0), true) == hardCommon,
     "no unnecessary empty slot when no beginner fits");
-Check(WorldSpawns.DrawBalanced(new[] {rare}, clear, new Tickets(90, 0), true) == rare,
+Check(WorldSpawns.DrawBalanced(new[] {rare}, clear, new Tickets(firstRare, 0), true) == rare,
     "beginner preference does not suppress rare draws");
 var rainy = clear with { Rain = true };
 var rainRare = Species(5, 2, 2, "RAIN");
 int boosted = Enumerable.Range(0, 4).Count(ticket =>
-    WorldSpawns.DrawBalanced(new[] {rare, rainRare}, rainy, new Tickets(90, ticket), false) == rainRare);
+    WorldSpawns.DrawBalanced(new[] {rare, rainRare}, rainy, new Tickets(firstRare, ticket), false) == rainRare);
 Check(boosted == 3, "environment multiplier applies within category");
 
 // The occurrence rules (the Witcher wiki's bestiary and the client's phrases; the Tuning defaults).
@@ -62,6 +66,18 @@ Check(!WorldSpawns.Fits(dayOnly, new[] {4}, night) && WorldSpawns.Fits(dayOnly, 
       !WorldSpawns.Fits(nightOnly, new[] {4}, clear) && WorldSpawns.Fits(nightOnly, new[] {4}, twilight), "day and night, twilight suits both");
 var moonOnly = Species(16, 1, 0, "FULL_MOON_ONLY");
 Check(!WorldSpawns.Fits(moonOnly, new[] {4}, night) && WorldSpawns.Fits(moonOnly, new[] {4}, night with { FullMoon = true }), "full moon only");
+// Werewolves (Tuning spawns.werewolfBoost 10): only at the full moon, and ten times as often then, on top of the wiki's boosts.
+var lycanthrope = Species(167, 2, 2, "NON_URBAN", "NIGHT", "FULL_MOON");
+Check(!WorldSpawns.Fits(lycanthrope, new[] {4}, night) && WorldSpawns.Fits(lycanthrope, new[] {4}, night with { FullMoon = true }) &&
+      WorldSpawns.BoostOf(lycanthrope, night with { FullMoon = true }) == 30 &&
+      WorldSpawns.BoostOf(Species(6, 1, 1, "NEUTRAL2", "NIGHT", "FULL_MOON_ONLY"), night with { FullMoon = true }) == 10 &&
+      WorldSpawns.BoostOf(Species(189, 2, 2, "NIGHT", "FULL_MOON"), night with { FullMoon = true }) == 3,
+      "werewolves only at the full moon, ×10 then; a striga keeps the plain boost");
+// The full moon: half a day before the exact moment to two days after it (Tuning spawns.fullMoonDays*).
+var fullMoon = new DateTimeOffset(2000, 1, 6, 18, 14, 0, TimeSpan.Zero).AddDays(14.765 + 29.530588853 * 330);
+Check(new[] {-0.4, 0, 1, 1.9}.All(d => WorldSpawns.Sky(0, 0, fullMoon.AddDays(d), WorldWeather.Clear).FullMoon) &&
+      new[] {-1.0, -0.6, 2.1, 5}.All(d => !WorldSpawns.Sky(0, 0, fullMoon.AddDays(d), WorldWeather.Clear).FullMoon),
+      "the full moon lasts from half a day before to two days after"); 
 var duskRain = Species(17, 1, 0, "RAIN", "DUSK");
 Check(WorldSpawns.BoostOf(duskRain, clear) == 1 && WorldSpawns.BoostOf(duskRain, rainy) == 6 &&
       WorldSpawns.BoostOf(duskRain, twilight with { Rain = true }) == 18 &&
@@ -111,8 +127,9 @@ foreach (int biome in new[] {1, 5, 7, 10}) foreach (int count in new[] {0, 4, 24
             WorldBalance.Default.At));
 string balancedHash = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(balancedReference))).ToLowerInvariant();
 // Moved with the wiki's bestiary and occurrence rules (2026-10-22), on purpose.
-// 90/9/2 since the field round of 2026-10-31 (88/18/3 before: dcf93acf…): a deliberate change of the default world.
-Check(balancedHash == "34109e849144eaf9cd634359d9a3afb259cb78defb451db545a1eb6b2bc1c548", "default policy keeps the 90:9:2 algorithm and IDs " + balancedHash);
+// 90/9/2 since the field round of 2026-10-31 (88/18/3 before: dcf93acf…), 900/90/5 with the werewolves' full moon since
+// 2026-12-07 (34109e84… before): deliberate changes of the default world.
+Check(balancedHash == "2322f900c2ba5ac8b4c9778fbe5744177606d197c64b021facb801127fb4ba12", "default policy keeps the 900:90:5 algorithm and IDs " + balancedHash);
 // A level-1 player meets no skulled monster and as many monsters as anyone.
 foreach (int biome in new[] {1, 4, 10})
 {
@@ -139,8 +156,8 @@ int multiplierHits = Enumerable.Range(0, 14).Count(ticket =>
 Check(multiplierHits == 12, "species multipliers combine with environmental boosts");
 Check(new WorldBalance.Rules(88, 18, 3, new() {[31] = 1}).IdentitySuffix == ":balance88-18-3",
     "saved 88/18/3 rules keep their canonical identities");
-Check(new WorldBalance.Rules(SpeciesWeights: new() {[31] = 1}).IdentitySuffix == ":balance:90:9:2:",
-    "the 90/9/2 default has identities of its own");
+Check(new WorldBalance.Rules(SpeciesWeights: new() {[31] = 1}).IdentitySuffix == ":balance:900:90:5:",
+    "the 900/90/5 default has identities of its own");
 
 var changedRules = new WorldBalance.Rules(100, 0, 0, new() {[31] = 0});
 var timeline = WorldBalance.Append(WorldBalance.Default, changedRules, activation, 0);
@@ -190,7 +207,7 @@ const int draws = 1_000_000;
 for (int i = 0; i < draws; i++) sampleCounts[WorldSpawns.DrawBalanced(pools[0], clear, rng, false)!.Rarity-1]++;
 foreach (int i in Enumerable.Range(0, 3))
 {
-    double p = new[] {90, 9, 2}[i] / 101.0;
+    double p = new[] {lottery.Common, lottery.Rare, lottery.Legendary}[i] / (double)lottery.Total;
     Check(Math.Abs(sampleCounts[i]-draws*p) < 6*Math.Sqrt(draws*p*(1-p)), "million production draws within six sigma");
 }
 var contexts = new List<object>();

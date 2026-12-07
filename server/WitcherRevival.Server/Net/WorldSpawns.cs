@@ -26,7 +26,8 @@ namespace WitcherRevival.Server.Net;
 ///     the wiki's contracts: "Drowners spawn near water or during rain");
 ///   - DAY ("most commonly found during the day") and NIGHT ("nocturnally active"): not in the other half of the
 ///     day; the twilight between them (sun 6° either side of the horizon) suits both;
-///   - FULL_MOON_ONLY and FOG_ONLY: only then;
+///   - FULL_MOON_ONLY and FOG_ONLY: only then; the werewolves (<see cref="Werewolves"/>) too while Tuning
+///     spawns.werewolfBoost is above 0, which also multiplies them then;
 ///   - DAWN, DUSK, D_AND_D, FOG, FULL_MOON ("increased activity"): weight × Tuning spawns.boost (3) while they hold;
 ///     NOON, MIDNIGHT, RAIN ("significantly increased activity"): × spawns.strongBoost (6). Boosts multiply.
 /// The sun and moon are those over the cell at the monster's mid-life; rain and fog come from WorldWeather.
@@ -74,6 +75,15 @@ public static class WorldSpawns
 
     private static bool Has(WorldBestiary.Species species, string tag) => TagsOf(species).Contains(tag);
 
+    /// <summary>Werewolf, lycanthrope and ulfhedinn (maintainer 2026-12-07: werewolves only at the full moon, and many then).</summary>
+    public static readonly int[] Werewolves = [6, 167, 193];
+
+    private static int WerewolfBoost(WorldBestiary.Species species) =>
+        Werewolves.Contains(species.MonsterId) ? (int)WorldTuning.Current.Get(WorldTuning.WerewolfBoost) : 0;
+
+    /// <summary>Whether a species appears only at the full moon.</summary>
+    public static bool MoonOnly(WorldBestiary.Species species) => Has(species, "FULL_MOON_ONLY") || WerewolfBoost(species) > 0;
+
     /// <summary>The sky and weather over a cell at a moment.</summary>
     public sealed record Conditions(bool Day, bool Night, bool Dawn, bool Dusk, bool Noon, bool Midnight, bool FullMoon,
         bool Rain, bool Fog);
@@ -92,7 +102,7 @@ public static class WorldSpawns
                                              (water && biomes.Any(b => b is Wetland or Water))))
             return false;
         if ((Has(species, "DAY") && sky.Night) || (Has(species, "NIGHT") && sky.Day)) return false;
-        return !(Has(species, "FULL_MOON_ONLY") && !sky.FullMoon) && !(Has(species, "FOG_ONLY") && !sky.Fog);
+        return !(MoonOnly(species) && !sky.FullMoon) && !(Has(species, "FOG_ONLY") && !sky.Fog);
     }
 
     // "Increased activity" (Strong false) and "significantly increased activity" (Strong true), as the client words them.
@@ -113,7 +123,7 @@ public static class WorldSpawns
         int factor = 1;
         foreach (var b in Boosts)
             if (Has(species, b.Tag) && b.Holds(sky)) factor *= b.Strong ? strong : boost;
-        return factor;
+        return sky.FullMoon && WerewolfBoost(species) > 0 ? factor * WerewolfBoost(species) : factor;
     }
 
     /// <summary>The lottery before the balanced draw existed (pre-activation generations only): ×3 when any boost holds.</summary>
@@ -252,8 +262,9 @@ public static class WorldSpawns
     }
 
     /// <summary>The conditions over a place: Day above 6° of sun elevation, Night below −6°, Dawn and Dusk in
-    /// between (rising or falling), Noon and Midnight within an hour of the solar noon and midnight, the full moon
-    /// within 1.5 days of the synodic middle, and rain or fog from the weather code.</summary>
+    /// between (rising or falling), Noon and Midnight within an hour of the solar noon and midnight, the full moon from
+    /// Tuning spawns.fullMoonDaysBefore the synodic middle to spawns.fullMoonDaysAfter it, and rain or fog from the
+    /// weather code.</summary>
     public static Conditions Sky(double lat, double lng, DateTimeOffset time, int weatherCode)
     {
         var (elevation, hourAngle) = Sun(lat, lng, time);
@@ -261,9 +272,11 @@ public static class WorldSpawns
         bool rising = after > elevation;
         bool day = elevation > 6, night = elevation < -6;
         double moonAge = ((time - new DateTimeOffset(2000, 1, 6, 18, 14, 0, TimeSpan.Zero)).TotalDays % 29.530588853
-                          + 29.530588853) % 29.530588853;
+                          + 29.530588853) % 29.530588853 - 14.765;
+        var tuning = WorldTuning.Current;
         return new Conditions(day, night, !day && !night && rising, !day && !night && !rising,
-            Math.Abs(hourAngle) <= 15, Math.Abs(hourAngle) >= 165, Math.Abs(moonAge - 14.765) <= 1.5,
+            Math.Abs(hourAngle) <= 15, Math.Abs(hourAngle) >= 165,
+            moonAge >= -tuning.Get(WorldTuning.FullMoonDaysBefore) && moonAge <= tuning.Get(WorldTuning.FullMoonDaysAfter),
             WorldWeather.IsRaining(weatherCode), WorldWeather.IsFoggy(weatherCode));
     }
 

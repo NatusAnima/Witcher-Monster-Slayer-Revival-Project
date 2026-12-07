@@ -690,6 +690,8 @@ class PlayableLocations:
                 places = [p for p in places if _distance_m(p, nest) >= spacing] + [nest]
             cells[str(i)] = {"center": [round(v, 6) for v in s2cells.center(i)], "places": places,
                              "nest_place_id": nest and nest["id"]}
+            if nest is not None and (pin := self.pins.pin(i)) is not None:
+                cells[str(i)].update({"nest_" + k: pin[k] for k in ("template", "family") if k in pin})
         self.spots.flush()
         return cells
 

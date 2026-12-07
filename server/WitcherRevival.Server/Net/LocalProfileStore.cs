@@ -35,8 +35,8 @@ public sealed class LocalProfileStore : IDisposable
     /// profile the dashboard's debug tools changed; Head is the chosen head (customization_heads id); Fight is the encounter
     /// in progress (so its end still pays after a server restart); LevelShown is the last level whose LevelUp window
     /// reached the game (a lost one is sent again after the next boot); Curve is the experience table Exp was earned
-    /// under (Reconstruction.ConvertExp); WeeklyBundles the week each weekly offer was last bought in (Economy.WeekOf). Older
-    /// files have none of them.</summary>
+    /// under (Reconstruction.ConvertExp); WeeklyBundles the week each weekly offer was last bought in (Economy.WeekOf); Placed the
+    /// monsters and herbs the dashboard put on the map (PlayerDebug.Place). Older files have none of them.</summary>
     public sealed record PlayerState(int Exp, int Gold, int SkillPoints, List<int> Skills,
         Dictionary<string, Dictionary<int, int>> Items, List<string> Granted, string? Name = null, byte Gender = 0,
         Dictionary<int, int>? Kills = null, List<SummonedMonsters.Group>? Summons = null,
@@ -48,7 +48,11 @@ public sealed class LocalProfileStore : IDisposable
         EquipmentState? Equipment = null, Dictionary<long, TransactionRecord>? Transactions = null,
         TaskEngine.State? Tasks = null, AuraUsage? Aura = null, DistanceState? Distance = null, bool? Debug = null,
         int? Head = null, FightState? Fight = null, int? LevelShown = null, int? Curve = null,
-        Dictionary<int, long>? WeeklyBundles = null);
+        Dictionary<int, long>? WeeklyBundles = null, List<PlacedThing>? Placed = null);
+
+    /// <summary>A monster or herb the dashboard placed (Kind "monster" or "herb"; What its monster id or herb type) at its own
+    /// place, from At until beaten, picked or Until (Unix seconds).</summary>
+    public sealed record PlacedThing(string Kind, int What, long InstanceId, StoryPlace Place, long At, long Until);
 
     /// <summary>An encounter in progress: a world, summoned or nest fight (Kind "world", "summoned", "nest"), its monster
     /// (or the nest), and the Unix second after which it no longer pays.</summary>
@@ -289,6 +293,7 @@ public sealed class LocalProfileStore : IDisposable
         Granted = new List<string>(player.Granted),
         Kills = new Dictionary<int, int>(player.Kills ?? new Dictionary<int, int>()),
         Summons = player.Summons?.ToList(),
+        Placed = player.Placed?.ToList(),
         StoryPlaces = player.StoryPlaces is null ? null : new Dictionary<string, StoryPlace>(player.StoryPlaces),
         KilledInstances = new Dictionary<long, long>(player.KilledInstances ?? new Dictionary<long, long>()),
         StoryDone = player.StoryDone is null ? null : new List<string>(player.StoryDone),

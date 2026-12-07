@@ -12,7 +12,7 @@ public sealed class PlayableLocations
     public sealed record Place(string Id, double Lat, double Lng, int[] Biomes, string Kind);
 
     public sealed record Cell(ulong Id, double Lat, double Lng, IReadOnlyList<Place> Places,
-        bool HasNestPlacement = false, string? NestPlaceId = null);
+        bool HasNestPlacement = false, string? NestPlaceId = null, string? NestTemplate = null, int? NestFamily = null);
 
     private readonly string? _url;
     private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(5) };
@@ -187,8 +187,11 @@ public sealed class PlayableLocations
                 string? nestId = hasNest && nest.ValueKind != JsonValueKind.Null ? nest.GetString() : null;
                 if (nestId is not null && !places.Any(p => p.Id == nestId))
                     throw new InvalidDataException("Nemeton placement is outside the supplied cell places.");
+                // A dashboard pin's chosen line-up and family (WorldNests.ForCell).
+                string? template = cell.Value.TryGetProperty("nest_template", out var t) ? t.GetString() : null;
+                int? family = cell.Value.TryGetProperty("nest_family", out var f) ? f.GetInt32() : null;
                 cells.Add(new Cell(ulong.Parse(cell.Name), center[0].GetDouble(), center[1].GetDouble(), places,
-                    hasNest, nestId));
+                    hasNest, nestId, template, family));
             }
             return cells;
         }

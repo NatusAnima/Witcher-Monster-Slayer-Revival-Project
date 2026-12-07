@@ -77,7 +77,7 @@ class ClientConfigurationTests(unittest.TestCase):
         world = self.directory / 'world'
         world.mkdir()
         (world / 'world.json').write_text(json.dumps({'schemaVersion': 1, 'monsterSlotsPerCell': 18}))
-        (world / 'tuning.json').write_text(json.dumps({'schemaVersion': 2, 'preset': 'revival', 'values': {'skills.resolveFloor': 5}}))
+        (world / 'tuning.json').write_text(json.dumps({'schemaVersion': 2, 'preset': 'revival', 'overrides': True, 'values': {'skills.resolveFloor': 5}}))
         server = self.start({'Http__StaticDataUrl': 'https://game.example.test/staticdata', 'World__Directory': str(world)})
         client = Client(server, auth=False)
         self.addCleanup(client.close)

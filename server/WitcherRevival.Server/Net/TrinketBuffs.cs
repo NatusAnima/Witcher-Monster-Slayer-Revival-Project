@@ -20,7 +20,7 @@ public static class TrinketBuffs
     {
         new(20001, "trophy_lizard_slayer", Kind.Exp, 20, 2, 921),
         new(20002, "trophy_in_forest_dark", Kind.Herbs, 15),
-        new(20003, "trophy_legendary_monster_slayer", Kind.NestGold, 100),
+        new(20003, "trophy_legendary_monster_slayer", Kind.NestGold, 50),
         new(20004, "trophy_mushroom_trophy_1", Kind.Herbs, 100),
         new(20005, "trophy_mushroom_trophy_2", Kind.Herbs, 60),
         new(20006, "trophy_mushroom_trophy_3", Kind.Herbs, 40),

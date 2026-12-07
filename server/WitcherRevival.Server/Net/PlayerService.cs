@@ -190,7 +190,7 @@ public sealed partial class PlayerService(ILogger<PlayerService> log, IConfigura
                 M_SetCustomizationHead => HandleSetCustomizationHead(req),
                 M_SetTutorialFinished => BuildIntResponse(true, 1),  // request has NO payload (dump.cs 602627)
                 M_AcquireSkill => HandleAcquireSkill(req),
-                M_ResetSkills => HandleResetSkills(),
+                M_ResetSkills => HandleResetSkills(req),
                 M_TrackQuest => HandleTrackQuest(req),
                 M_RelocateQuest => HandleRelocateQuest(req),
                 M_AddSkillPoints => HandleAddSkillPoints(req),
@@ -827,7 +827,9 @@ public sealed partial class PlayerService(ILogger<PlayerService> log, IConfigura
             : playable.Cells(ids, WorldSpawns.PlacesEpoch(now))?.ToList();
         if (cells is null) return BuildGetLocationsByCellResponse();
         playable.ObserveCells(cells);
-        var monsters = CurrentSpawns(snapshot, cells, now);
+        // The dashboard's placed monsters and herbs stand on places of their own, so the quest clearance never hides them.
+        var placed = PlacedOn(snapshot, cells, now);
+        var monsters = CurrentSpawns(snapshot, cells, now).Concat(placed.Monsters).ToList();
         // A started quest's hidden relocation giver stays Normal: a Collecting one would come up beside the walking player.
         var givers = StoryGivers(snapshot).Select(g => (g.Node, g.Place, Instance: g.Node.Instance, Display: g.Node.Display))
             .Concat(RelocationGivers(snapshot, cells).Select(g => (g.Node, g.Place, g.Instance, Display: Reconstruction.DisplayNormal)))
@@ -840,7 +842,8 @@ public sealed partial class PlayerService(ILogger<PlayerService> log, IConfigura
         b.WriteInt(cells.Count);
         foreach (var cell in cells)
         {
-            var extra = givers.Where(g => g.Place.CellId == cell.Id).Select(g => g.Place).DistinctBy(p => p.Id).ToList();
+            var extra = givers.Where(g => g.Place.CellId == cell.Id).Select(g => g.Place)
+                .Concat(placed.All.Where(x => x.Place.CellId == cell.Id).Select(x => x.Place)).DistinctBy(p => p.Id).ToList();
             b.WriteULong(cell.Id);
             b.WriteInt(cell.Places.Count + extra.Count);
             foreach (var place in cell.Places)
@@ -857,7 +860,7 @@ public sealed partial class PlayerService(ILogger<PlayerService> log, IConfigura
             }
         }
         WriteMonsterPlacements(b, monsters);
-        var grown = CurrentHerbs(snapshot, cells);
+        var grown = CurrentHerbs(snapshot, cells).Concat(placed.Herbs).ToList();
         var herbs = grown.Where(h => Clear(h.PlaceId)).ToList();
         b.WriteInt(herbs.Count);  // HerbPlacements
         long now2 = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
@@ -904,6 +907,8 @@ public sealed partial class PlayerService(ILogger<PlayerService> log, IConfigura
             cells.Sum(c => c.Places.Count), monsters.Count, OfRarity(1), OfRarity(2), OfRarity(3), herbs.Count, nests.Count,
             string.Join(',', nests.Select(n => n.Template ?? "class")), givers.Count,
             dealt - monsters.Count + grown.Count - herbs.Count + allNests - nests.Count);
+        if (placed.All.Count > 0)
+            log.LogInformation("  GetLocationsByCell placed by the dashboard: monsters={Monsters} herbs={Herbs}", placed.Monsters.Count, placed.Herbs.Count);
         RememberRelocationOffers(givers.Select(g => g.Instance));
         RememberAuraPlaces(cells, now);
         if (cfg.GetValue("Admin:Port", 0) > 0 && cells.Count > 0)
@@ -1011,7 +1016,8 @@ public sealed partial class PlayerService(ILogger<PlayerService> log, IConfigura
                 respawns[id] = respawn;
                 loot = gathered;
                 AddItems(player, loot.GroupBy(i => i).Select(g => (ItemKinds.Ingredients, g.Key, g.Count())));
-                return player with { HerbRespawns = respawns };
+                // A herb the dashboard placed is gone once picked.
+                return player with { HerbRespawns = respawns, Placed = player.Placed?.Where(x => x.InstanceId != id).ToList() };
             }, new TaskEngine.Action(19));
         log.LogInformation("  GatherHerb known={Known} result={Result} loot={Loot}", known, loot.Count > 0 ? "gathered" : "refused", loot.Count);
         var b = new ByteBuffer();
@@ -1298,12 +1304,15 @@ public sealed partial class PlayerService(ILogger<PlayerService> log, IConfigura
         {
             long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
             var givers = StoryGivers(snapshot).Select(g => g.Place).ToList();
+            var seen = new List<PlayableLocations.Cell>();
             foreach (var group in byEpoch)
                 if (playable.Cells(group.Select(x => x.Cell!.Value).ToList(), group.Key)?.ToList() is { } cells)
                 {
                     var clear = MapClearance(snapshot, cells, givers, now).Clear;   // as the map's answer keeps them
                     monsters.AddRange(CurrentSpawns(snapshot, cells, now).Where(m => clear(m.PlaceId)));
+                    seen.AddRange(cells);
                 }
+            monsters.AddRange(PlacedOn(snapshot, seen, now).Monsters);   // once, whatever days the places are of
         }
         log.LogInformation("  GetMonsterInstances places={Places} monsters={Monsters}", count, monsters.Count);
         var b = new ByteBuffer();
@@ -2154,17 +2163,21 @@ public sealed partial class PlayerService(ILogger<PlayerService> log, IConfigura
     }
 
     /// <summary>ResetSkills (2002, this project's own: hook.js sends it from the skill details' button, Tuning skills.reset):
-    /// every learned skill but the starting ones is given back for the points it cost. Reply [byte Success][int points back];
-    /// GetSkills is pushed after it, which the game takes as its skills and points.</summary>
-    private byte[] HandleResetSkills()
+    /// request [int skill] (the shown skill's first rank; none from a hook before 0.5.1: every skill). That skill's learned
+    /// ranks but a starting one, and every learned skill that needs one of them, are given back for the points they cost, for
+    /// one fee. Reply [byte Success][int points back]; GetSkills is pushed after it, which the game takes as its skills and
+    /// points.</summary>
+    private byte[] HandleResetSkills(ApiProtocol.ApiRequest req)
     {
         int refund = 0;
         bool reset = false;
         int cost = (int)world.Tuning.Get(WorldTuning.ResetCost);
+        string? slug = req.Data.Length == 4 ? Reconstruction.SkillById(new ByteBuffer(req.Data).ReadInt())?.Slug ?? "" : null;
         if (world.Tuning.On(WorldTuning.SkillsReset) && profiles.Snapshot().Player is not null)
             profiles.UpdatePlayer(new Dictionary<int, int>(), null, player =>
             {
                 var learned = player.Skills.Where(id => Reconstruction.SkillById(id) is { Starting: false }).ToList();
+                if (slug is not null) learned = WithDependents(learned, slug);
                 if (learned.Count == 0) { reset = true; return null; }
                 if (player.Gold < cost) return null;   // hook.js says why on the button
                 reset = true;
@@ -2173,11 +2186,25 @@ public sealed partial class PlayerService(ILogger<PlayerService> log, IConfigura
                 return player with { SkillPoints = player.SkillPoints + refund, Gold = player.Gold - cost };
             });
         if (reset) lock (pushGate) pendingPushes.UnionWith([63, M_GetPlayerInfo]);   // GetSkills, and the wallet
-        log.LogInformation("  ResetSkills result={Result} points={Points} cost={Cost}", reset ? "reset" : "refused", refund, cost);
+        log.LogInformation("  ResetSkills skill={Skill} result={Result} points={Points} cost={Cost}", slug ?? "all",
+            reset ? "reset" : "refused", refund, cost);
         var b = new ByteBuffer();
         b.WriteByte(reset ? (byte)1 : (byte)0);
         b.WriteInt(refund);
         return b.ToArray();
+    }
+
+    /// <summary>Of the [learned] skills, the ranks of [slug] and those that need one of them (a higher rank, a sign), in turn.</summary>
+    private static List<int> WithDependents(List<int> learned, string slug)
+    {
+        var gone = learned.Where(id => Reconstruction.SkillById(id)!.Slug == slug).ToHashSet();
+        for (bool grew = true; grew;)
+        {
+            var more = learned.Where(id => !gone.Contains(id) && Reconstruction.SkillRequirements(Reconstruction.SkillById(id)!).Any(gone.Contains)).ToList();
+            gone.UnionWith(more);
+            grew = more.Count > 0;
+        }
+        return learned.Where(gone.Contains).ToList();
     }
 
     /// <summary>AddSkillPoints (93) is not a reconstructed grant: skill points follow level-ups on the

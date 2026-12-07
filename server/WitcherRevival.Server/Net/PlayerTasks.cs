@@ -17,7 +17,7 @@ public sealed partial class PlayerService
         // when the family has none (or only full-moon ones, away from the full moon).
         bool fullMoon = WorldSpawns.Sky(0, 0, DateTimeOffset.UtcNow, WorldWeather.Clear).FullMoon;
         var eligible = WorldBestiary.All.Where(s => (scroll.Family is null || s.Family == scroll.Family) &&
-            (fullMoon || !WorldSpawns.TagsOf(s).Contains("FULL_MOON_ONLY"))).ToList();
+            (fullMoon || !WorldSpawns.MoonOnly(s))).ToList();
         WorldBestiary.Species? Pick(params int[] rarities)
         {
             for (int fallback = 0; fallback < 3; fallback++)

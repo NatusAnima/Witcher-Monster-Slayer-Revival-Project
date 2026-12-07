@@ -69,12 +69,17 @@ public sealed partial class AdminServer(IConfiguration cfg, ProfileRegistry regi
             if (context.Request.Method is not ("GET" or "HEAD") &&
                 (context.Request.Headers.Origin != origin || context.Request.Headers["X-Requested-With"] != "MonsterSlayerAdmin"))
             { context.Response.StatusCode = 403; await context.Response.WriteAsJsonAsync(new { error = "Open the panel at its configured origin before saving." }); return; }
+            string? refused = null;
             try { await next(context); }
-            catch (Refusal e) { context.Response.StatusCode = e.Status; await context.Response.WriteAsJsonAsync(new { error = e.Message }); }
+            catch (Refusal e) { refused = e.Message; context.Response.StatusCode = e.Status; await context.Response.WriteAsJsonAsync(new { error = e.Message }); }
             catch (Exception e) when (e is JsonException or InvalidDataException or ArgumentException or OverflowException or BadHttpRequestException)
-            { context.Response.StatusCode = 400; await context.Response.WriteAsJsonAsync(new { error = "The proposed data does not match the game schema. No change was accepted." }); }
+            { refused = e.Message; context.Response.StatusCode = 400; await context.Response.WriteAsJsonAsync(new { error = "The proposed data does not match the game schema. No change was accepted." }); }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException)
             { log.LogWarning("Admin request failed; type={Type}", e.GetType().Name); context.Response.StatusCode = 409; await context.Response.WriteAsJsonAsync(new { error = "The operation could not complete. Refresh its state and inspect the receipt before retrying." }); }
+            // Reports: every dashboard change and how it was answered (its receipt has the rest); bodies are never logged.
+            if (context.Request.Method is not ("GET" or "HEAD"))
+                log.LogInformation("Dashboard {Method} {Path} -> {Status}{Refused}", context.Request.Method, context.Request.Path.Value,
+                    context.Response.StatusCode, refused is null ? "" : $": {refused}");
         });
         app.MapGet("/", () => Asset("index.html", "text/html; charset=utf-8"));
         app.MapGet("/app.js", () => Asset("app.js", "text/javascript; charset=utf-8"));
@@ -232,9 +237,10 @@ public sealed partial class AdminServer(IConfiguration cfg, ProfileRegistry regi
                 n.Id == d.Id && JsonSerializer.Serialize(n with { Weight = 1, MinLevel = 1 }, TaskCatalog.Json) ==
                 JsonSerializer.Serialize(d with { Weight = 1, MinLevel = 1 }, TaskCatalog.Json)));
             if (!Keeps(current.Daily.Tasks, candidate.Daily.Tasks) || !Keeps(current.Trinkets.Trinkets, candidate.Trinkets.Trinkets) ||
-                current.Timed.Events.Any(e => !candidate.Timed.Events.Any(n => JsonSerializer.Serialize(n, TaskCatalog.Json) == JsonSerializer.Serialize(e, TaskCatalog.Json))) ||
                 JsonSerializer.Serialize(current.Hunt with { Streak = true }, TaskCatalog.Json) != JsonSerializer.Serialize(candidate.Hunt with { Streak = true }, TaskCatalog.Json))
-                throw new Refusal(409, "Keep every persisted task and event unchanged; append new IDs for new definitions.");
+                throw new Refusal(409, "Keep every persisted task unchanged; append new IDs for new definitions.");
+            if (TaskCatalog.EventChange(current.Timed.Events, candidate.Timed.Events, DateTimeOffset.UtcNow.ToUnixTimeSeconds()) is { } why)
+                throw new Refusal(409, why);
             var receipt = NewReceipt("task-catalogue", "catalogue", "staged", write.Revision,
                 Digest(JsonSerializer.SerializeToUtf8Bytes(candidate, TaskCatalog.Json)),
                 "Validated and staged. It takes effect at the next start of the server and the game.");
@@ -321,6 +327,11 @@ public sealed partial class AdminServer(IConfiguration cfg, ProfileRegistry regi
                     string TaskFile(string name) => Path.Combine(tasks, name + ".json");
                     if (applied.Any(n => Digest(File.ReadAllBytes(TaskFile(n))) != before.GetProperty(n + ".json").GetString()))
                         throw new InvalidDataException("The task files changed after this catalogue was staged.");
+                    // Time has passed since it was staged: an event it changes may have started (TaskCatalog would refuse to start).
+                    var timed = JsonSerializer.Deserialize<TaskCatalog.TimedFile>(File.ReadAllBytes(TaskFile("timed")), TaskCatalog.Json)
+                        ?? throw new InvalidDataException();
+                    if (TaskCatalog.EventChange(timed.Events, candidate.Timed.Events, DateTimeOffset.UtcNow.ToUnixTimeSeconds()) is { } why)
+                        throw new InvalidDataException(why);
                     string backup = LocalProfileStore.PrepareDirectory(Path.Combine(data, "backups", operation + "-tasks"));
                     foreach (string n in applied) Atomic(Path.Combine(backup, n + ".json"), File.ReadAllBytes(TaskFile(n)));
                     Atomic(TaskFile("daily"), JsonSerializer.SerializeToUtf8Bytes(candidate.Daily, TaskCatalog.Json));

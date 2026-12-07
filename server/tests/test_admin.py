@@ -269,7 +269,7 @@ class AdminTests(unittest.TestCase):
         status, data = self.request('world')
         self.assertEqual(status, 200)
         balance = data['spawnBalance']
-        self.assertEqual([balance[k] for k in ('common', 'rare', 'legendary')], [90, 9, 2])
+        self.assertEqual([balance[k] for k in ('common', 'rare', 'legendary')], [900, 90, 5])
         self.assertEqual(balance['fromUnixSeconds'], at)
         self.assertEqual(balance['allNewByUnixSeconds'], at + 1800)
         self.assertEqual(balance['scope'], 'ordinary-shared-world')
@@ -283,7 +283,7 @@ class AdminTests(unittest.TestCase):
     def test_spawn_balance_write_backup_restore_and_restart(self):
         status, original = self.request('world/balance')
         self.assertEqual(status, 200)
-        default = {'common': 90, 'rare': 9, 'legendary': 2, 'speciesWeights': {}}
+        default = {'common': 900, 'rare': 90, 'legendary': 5, 'speciesWeights': {}}
         self.assertEqual(original['saved'], {'revision': 'missing', 'document': default})
         self.assertEqual(original['effective'], default)
         self.assertEqual(original['defaults'], default)
@@ -855,6 +855,37 @@ class AdminTests(unittest.TestCase):
         self.assertEqual(receipt(older)['outcome'], 'refused')
         self.assertEqual(list((self.admin/'staged').iterdir()), [])
         self.assertEqual((self.admin/'backups'/(newer['receipt']['id']+'-tasks')/'timed.json').read_bytes(), before)
+
+    def test_an_event_changes_before_it_starts_and_ends_early_once_running(self):
+        # The game shows one event at a time: a clash must be fixable without waiting for the other event to end.
+        now = int(time.time())
+        catalogue = self.request('tasks')[1]['catalogue']
+        def event(id, name, start, end, task):
+            e = copy.deepcopy(catalogue['document']['timed']['events'][0])
+            e.update(id=id, name=name, start=start, end=end)
+            for n, t in enumerate(e['tasks']): t['id'] = task + n
+            return e
+        catalogue['document']['timed']['events'] += [event(39101, 'running', now - 60, now + 3600, 19200),
+                                                     event(39102, 'later', now + 86400, now + 2 * 86400, 19210)]
+        self.assertEqual(self.request('tasks/staged', 'PUT', catalogue)[0], 200)
+        self.server.stop()
+        self.server = Server(self.directory, 'synthetic-admin', self.options)
+        self.addCleanup(self.server.stop)
+        current = self.request('tasks')[1]['catalogue']
+        events = lambda d: {e['id']: e for e in d['document']['timed']['events']}
+        def staged(change):
+            d = copy.deepcopy(current); change(events(d)); d['document']['timed']['events'] = [
+                e for e in d['document']['timed']['events'] if e.get('name') != 'gone']
+            status, result = self.request('tasks/staged', 'PUT', d)
+            return status, result.get('error')
+        self.assertEqual(staged(lambda e: e[39102].update(name='later, renamed', start=now + 7200))[0], 200)
+        self.assertEqual(staged(lambda e: e[39102].update(name='gone'))[0], 200)
+        self.assertEqual(staged(lambda e: e[39101].update(end=now))[0], 200)
+        for change in (lambda e: e[39101].update(end=now + 7200), lambda e: e[39101].update(name='renamed'),
+                       lambda e: e[39101].update(name='gone')):
+            status, error = staged(change)
+            self.assertEqual(status, 409)
+            self.assertIn('"running" is running', error)
 
     def test_profile_reset_requires_offline_confirmation_and_revision_preserves_identity(self):
         client, profile = self.profile()

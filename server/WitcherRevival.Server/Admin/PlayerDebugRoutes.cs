@@ -25,11 +25,34 @@ public sealed partial class AdminServer
         {
             RequireProfile(id);
             var write = await Body<BlacksmithWrite>(request);
-            var point = await PlacementRequest("/admin/point", new { lat = write.Lat, lng = write.Lng }, "Check the blacksmith's coordinates.");
-            ulong cell = ulong.Parse(point.GetProperty("cell").GetString()!);
-            int[] biomes = point.GetProperty("biomes").EnumerateArray().Select(b => b.GetInt32()).ToArray();
+            var (lat, lng, cell, biomes) = await MapPoint(write.Lat, write.Lng, "Check the blacksmith's coordinates.");
             return ChangeProfileDebug(id, new PlayerService.DebugRequest("blacksmith"),
-                backup => registry.Player(id).MoveBlacksmith(point.GetProperty("lat").GetDouble(), point.GetProperty("lng").GetDouble(), cell, biomes, backup));
+                backup => registry.Player(id).MoveBlacksmith(lat, lng, cell, biomes, backup));
+        });
+        // The quest markers on this profile's map, and moving one: the player's own world, like the blacksmith.
+        app.MapGet("/api/profiles/{id}/quest-places", (string id) =>
+        {
+            RequireProfile(id);
+            return Results.Json(registry.Player(id).QuestPlaces());
+        });
+        app.MapPost("/api/profiles/{id}/quest-place", async (string id, HttpRequest request) =>
+        {
+            RequireProfile(id);
+            var write = await Body<QuestPlaceWrite>(request);
+            if (string.IsNullOrEmpty(write.Key)) throw new Refusal(400, "Choose a quest marker.");
+            var (lat, lng, cell, biomes) = await MapPoint(write.Lat, write.Lng, "Check the quest marker's coordinates.");
+            return ChangeProfileDebug(id, new PlayerService.DebugRequest("quest-place"),
+                backup => registry.Player(id).MoveQuestPlace(write.Key, lat, lng, cell, biomes, backup));
+        });
+        // A monster or herb at an exact spot, until beaten or picked: it pays like any other, so only with the debug tools.
+        app.MapPost("/api/profiles/{id}/place", async (string id, HttpRequest request) =>
+        {
+            if (!DebugTools) throw new Refusal(404, "The debug tools are off (Admin:DebugTools).");
+            RequireProfile(id);
+            var write = await Body<PlaceWrite>(request);
+            var (lat, lng, cell, biomes) = await MapPoint(write.Lat, write.Lng, "Check the coordinates.");
+            return ChangeProfileDebug(id, new PlayerService.DebugRequest("place-" + write.Kind),
+                backup => registry.Player(id).Place(write.Kind, write.What, lat, lng, cell, biomes, backup));
         });
         // The character's model (gender and head): a player's own choice, so it works without the debug tools.
         app.MapPost("/api/profiles/{id}/character", async (string id, HttpRequest request) =>
@@ -42,6 +65,16 @@ public sealed partial class AdminServer
 
     public sealed record CharacterWrite(int Gender, int Head);
     public sealed record BlacksmithWrite(double Lat, double Lng);
+    public sealed record QuestPlaceWrite(string Key, double Lat, double Lng);
+    public sealed record PlaceWrite(string Kind, int What, double Lat, double Lng);
+
+    /// <summary>A point on the map as the placement service has it: its coordinates, cell and biomes.</summary>
+    private async Task<(double Lat, double Lng, ulong Cell, int[] Biomes)> MapPoint(double lat, double lng, string refusal)
+    {
+        var point = await PlacementRequest("/admin/point", new { lat, lng }, refusal);
+        return (point.GetProperty("lat").GetDouble(), point.GetProperty("lng").GetDouble(),
+            ulong.Parse(point.GetProperty("cell").GetString()!), point.GetProperty("biomes").EnumerateArray().Select(b => b.GetInt32()).ToArray());
+    }
 
     private IResult ChangeProfileDebug(string id, PlayerService.DebugRequest write,
         Func<Action<LocalProfileStore.Profile>, PlayerService.DebugOutcome>? apply = null)

@@ -53,13 +53,15 @@ public sealed class WorldTuning
         BlacksmithDamage = "combat.blacksmithDamage", InteractionRange = "map.interactionRange",
         QuenPerfectParry = "combat.quenPerfectParry", PerfectParriesAsParries = "tasks.perfectParriesAsParries",
         FightGoldCommonMin = "rewards.fightGoldCommonMin", FightGoldCommonMax = "rewards.fightGoldCommonMax",
+        WerewolfBoost = "spawns.werewolfBoost", FullMoonDaysBefore = "spawns.fullMoonDaysBefore",
+        FullMoonDaysAfter = "spawns.fullMoonDaysAfter", NestSharedHealth = "combat.nestSharedHealth",
         FightGoldRareMin = "rewards.fightGoldRareMin", FightGoldRareMax = "rewards.fightGoldRareMax",
         FightGoldLegendaryMin = "rewards.fightGoldLegendaryMin", FightGoldLegendaryMax = "rewards.fightGoldLegendaryMax",
         FightGoldPerTier = "rewards.fightGoldPerTier";
 
     /// <summary>The settings hook.js applies in the game (ClientTexts sends them with the texts at the game's start).</summary>
     public static readonly string[] GameSettings = [OilsMultiply, CollectingDistance, CollectingUntracked, IntruderAllEndings,
-        SkillsReset, DeflectsAsParries, QuenPerfectParry, PerfectParriesAsParries];
+        SkillsReset, DeflectsAsParries, QuenPerfectParry, PerfectParriesAsParries, NestSharedHealth];
 
     /// <summary>Bestiary knowledge thresholds by rarity (common, rare, legendary): the cumulative kills of tiers 1-3.</summary>
     public static string Bestiary(string rarity, int tier) => $"bestiary.{rarity}{tier}";
@@ -123,6 +125,16 @@ public sealed class WorldTuning
         new(StrongBoost, "Monsters", "Significantly increased activity",
             "How much likelier a monster is while its 'significantly increased activity' holds (noon, midnight, rain).",
             SpawnApply, 6, 1, 20, 1, "times"),
+        new(WerewolfBoost, "Monsters", "Werewolves at the full moon",
+            "Above 0 the werewolves (werewolf, lycanthrope, ulfhedinn) come only at the full moon, and then this many times as " +
+            "often (on top of their other activity). 0 leaves them to the wiki: the lycanthrope and ulfhedinn at any moon.",
+            SpawnApply, 10, 0, 50, 1, "times", 0),
+        new(FullMoonDaysBefore, "Monsters", "The full moon starts",
+            "How many days before the exact full moon its monsters (and the daily tasks that need it) count it as full.",
+            SpawnApply, 0.5, 0, 3, 0.5, "days", 1.5),
+        new(FullMoonDaysAfter, "Monsters", "The full moon lasts",
+            "How many days after the exact full moon its monsters (and the daily tasks that need it) still count it as full.",
+            SpawnApply, 2, 0, 5, 0.5, "days", 1.5),
         new(RainRoaming, "Monsters", "Rain brings water monsters inland",
             "1 lets water monsters that like rain appear away from water while it rains ('Drowners spawn near water or during " +
             "rain'); 0 keeps them by water.", SpawnApply, 1, 0, 1, 1, Switch),
@@ -209,7 +221,7 @@ public sealed class WorldTuning
             "How much experience a nest gives (its monsters, and 250 for clearing it), as a share of the original amount.",
             "The next nest you open.", 200, 10, 1000, 5, "%", 100),
         new(TaskGoldPercent, "Rewards", "Gold from daily tasks",
-            "How many orens a daily task pays, as a share of its own amount (50 to 100).", StaticApply, 200, 0, 1000, 10, "%", 100),
+            "How many orens a daily task pays, as a share of its own amount (50 to 100).", StaticApply, 150, 0, 1000, 10, "%", 100),
         new(TaskExp, "Rewards", "Experience from daily tasks",
             "Experience a claimed daily task adds to its gold (the original game gave none). The task's items are on the Rewards page.",
             "The next claimed task.", 200, 0, 5000, 10, "experience", 0),
@@ -322,6 +334,9 @@ public sealed class WorldTuning
             "1 lets a perfect parry count while the Quen shield is up: the blow is parried and the shield stays (the game takes " +
             "the shield first, so a parry under Quen always broke it). 0 keeps the original game's order.", "The next game start.",
             1, 0, 1, 1, Switch, 0),
+        new(NestSharedHealth, "Combat", "One health bar for a nemeton",
+            "1 carries Geralt's health from one nemeton fight to the next: the three fights share one health bar, so the first two " +
+            "matter. 0 starts every fight at full health, as the original game did.", "The next game start.", 1, 0, 1, 1, Switch, 0),
         new(BlacksmithDamage, "Combat", "The blacksmith's sharpening",
             "How much more melee damage a sword the blacksmith sharpened deals, for the hour it lasts (the effects panel: " +
             "Increased damage). The game sends the hour; the amount was the original servers'." + Unknown,
@@ -568,6 +583,19 @@ public sealed class WorldTuning
                     ? p.GetString()! : RevivalId;
                 var preset = FindPreset(id);
                 values = Parse(document.RootElement, strict: false, (preset ?? RevivalPreset()).Values);
+                // A built-in preset is read-only (an edit forks a copy), so its file holds the values it had when it was
+                // chosen: this version's take their place, and the file is brought up to date for the placement service.
+                // A file marked "overrides" (tests, tools) changes some of a built-in preset's values on purpose.
+                bool overrides = document.RootElement.TryGetProperty("overrides", out var o) && o.ValueKind == JsonValueKind.True;
+                if (preset is { BuiltIn: true } && !overrides && values.Any(v => v.Value != preset.Values[v.Key]))
+                {
+                    var stale = values.Where(v => v.Value != preset.Values[v.Key]).Select(v => $"{v.Key} {v.Value} -> {preset.Values[v.Key]}");
+                    log?.LogInformation("Tuning: the preset {Preset} takes this version's values: {Changes}", preset.Name, string.Join(", ", stale));
+                    values = new(preset.Values);
+                    WriteAtomic(path, Serialize(preset.Id, values));
+                    info.Refresh();
+                    stamp = (info.LastWriteTimeUtc, info.Length);
+                }
                 active = preset?.Id ?? RevivalId;
                 rewards = preset?.Rewards ?? RewardTables.Revival;
                 seen = stamp;

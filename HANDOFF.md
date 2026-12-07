@@ -1201,6 +1201,72 @@ The maintainer was away 11-05 to 12-07. Triage of every report: `local/release/n
   `local/release/witcher-monster-slayer-companion-app-0.5.0-arm64-v8a.apk` (12-07 17:47, release key, `apksigner verify` ok, the same
   certificate). The 11-05 build is kept as `…-0.5.0-first-arm64-v8a.apk`. **Installed on the Xiaomi 12-07 18:38** (`adb install -r`, data kept).
 
+## 0.5.1 (2026-12-07, evening): the maintainer's 0.5.0 device test, and Geofabrik's http redirect
+0.5.0 was committed and pushed (`45bc1a3`). The maintainer asked for **0.5.1** (`appVersion`) for the dashboard changes; see
+memory "version numbering" for why a hook change sits in a z bump this once.
+- **Map downloads broken for every version (urgent):** Geofabrik's `-latest.osm.pbf` links now answer 307 to an `http://` dated
+  file, and Android refuses cleartext ("Cleartext HTTP traffic to download.geofabrik.de not permitted", shown as "Geofabrik did
+  not give this region's size"). The same file serves over https with Range. `Geofabrik.kt` asks every address over https
+  (`secure`). Built as `local/release/witcher-monster-slayer-companion-app-0.5.1-mapfix-arm64-v8a.apk` (0.5.0's runtime + this fix),
+  **installed on the Xiaomi 12-07 22:17**. Players on 0.4.0 need an app update for maps.
+- **Timed events:** the composer refused a new event ("overlaps an existing event", the B11 test's running one: the game shows one
+  event at a time). The refusal now names the clashing event. `TaskCatalog.EventChange` replaces the "events never change" rule
+  at staging, at the start-up apply (`ApplyStagedCatalogue`, which refuses rather than stop the server) and in `PreserveCatalogue`:
+  an ended event stays as it was, a running one may only end sooner, one not started may change or go (the game learns of an
+  event only while it runs). Dashboard: Edit / Remove (not started), End now (running), staged at once after a confirm.
+  `test_an_event_changes_before_it_starts_and_ends_early_once_running`.
+- **Skill refund per skill:** hook.js sends the shown skill (`SkillSlot.BaseSkill` +0x108, `Item.Id` +0x20) with ResetSkills
+  2002; the server refunds that skill's learned ranks and every learned skill that needs one (rank chain, sign prerequisite), for
+  one `skills.resetCost`. An older hook sends nothing: everything, as before. Button: "Refund skill" (9 languages). Test in
+  `test_a_skill_reset_costs_orens`.
+- **"Moving the nemeton doesn't work":** the map tap only filled coordinates in the editor far below the map, whose Place button
+  was off-screen on a phone. Now a **Place on the map** bar above the map: what (nemeton with line-up and family, monster,
+  herb, quest marker, blacksmith), tap, **Place here**; the outcome and errors show in the bar. The editor keeps the lists.
+  - Nemeton line-ups: a pin may carry `template` and `family` (`placement_policy.nemeton_pins`); the service passes them as the
+    cell's `nest_template`/`nest_family`, and `WorldNests.ForCell` uses them (Vanilla classes: the family's class).
+  - Monsters and herbs (Admin:DebugTools, they pay like any other): `POST /api/profiles/{id}/place {kind, what, lat, lng}` saves a
+    `PlacedThing` in the profile (`Placed`), served on a place of its own in the map reply and GetMonsterInstances, until
+    beaten (KilledInstances), picked (GatherHerb removes it) or 30 days.
+  - Quest markers: `GET /api/profiles/{id}/quest-places`, `POST …/quest-place {key, lat, lng}` (the questsHere keys; the
+    blacksmith's move goes the same way).
+  - `test_the_map_places_a_monster_a_herb_a_nemeton_line_up_and_a_quest_marker`; `test_pin_document_rules` covers the line-up.
+- **Dashboard logging:** every non-GET dashboard request logs `Dashboard {Method} {Path} -> {Status}: {refusal}` (no bodies), so
+  a report shows what the dashboard refused.
+- **Tests (Windows):** full suite 361: 20 fail, the known set (16 Windows-only errors, file modes, the failed-save case, the two
+  Final Exam tests; the world-spawn one stops at its monster count, 57 != 54, the same on `45bc1a3` in a worktree).
+  `test_placement_admin` 7, `test_playable_locations` 32 and `tools/client116` 10 pass.
+- **To do:** the rest of the 0.5.1 build (runtime with the new hook and server), the device test rows (checklist section H).
+
+## 0.5.1, second batch (2026-12-07, night): the maintainer's decisions on the form, one health bar, the pre-release
+The form review (13 answers) went to the maintainer, who decided: the skill refund stays 250 per skill (a late-game sink); Riposte
+stays; and the changes below. Released as a GitHub **pre-release** with a "Please test" list (`local/release/notes-0.5.1/`).
+- **Daily tasks** `tasks.goldPercent` Revival 200 → **150**. **Legendary Monster Slayer** (`TrinketBuffs` 20003) +100 → **+50 %**.
+- **Werewolves:** new Tuning `spawns.werewolfBoost` (Revival 10, Vanilla 0): above 0 the werewolf (6), lycanthrope (167) and ulfhedinn
+  (193) come only at the full moon and ×N then (`WorldSpawns.Werewolves`, `MoonOnly`, `BoostOf`; summoning scrolls use `MoonOnly`).
+  The wiki gave 167/193 only a ×3 full-moon boost, so they came at any moon (the form's complaint). The full moon is now
+  `spawns.fullMoonDaysBefore` 0.5 to `spawns.fullMoonDaysAfter` 2 days (Vanilla 1.5 / 1.5, the old window). Boost 10 makes about a
+  quarter of night commons on natural ground werewolves, half the rares lycanthropes.
+- **Legendaries:** `WorldBalance.Rules` default 90/9/2 → **900/90/5** (0.5 %, the probe measures 0.49 % on generated worlds). A schedule
+  saved on the World page keeps its weights. `world_spawn_probe` now reads the default's weights and pins the new world hash `2322f900`.
+- **One health bar for a nemeton:** Tuning `combat.nestSharedHealth` (Revival 1, Vanilla 0, a game setting), hook.js stage "nemeton
+  health". `PrepareFightNode` has `PlayerStartHpInput` and `FightNode` `PlayerHpLeftOutput`, unwired in the nemeton graph. The hook
+  keeps the share left at `FightNode.OnEnviroMechanicEnded` (0x17EEA38) of a nest fight (`+0x118` → `IsNestFight +0x79`, `+0x110`
+  the player), writes it into the next nest fight's `StartHP` (+0x14) in `Player.PrepareHealth` (0x18B8A74), and again after
+  `HealthModule.IncreaseHealth` (0x1B01A0C), which Swift's OnStart ImproveHealth uses as a full heal. A nemeton tap (0x18FA9E4) or a
+  non-nest `PrepareFightNode.PrepareMechanic` (0x17F3EA0) resets it. **Built from the dump and disassembly, not run on a device.**
+- **Built-in presets were frozen:** choosing Revival/Vanilla wrote that version's resolved values into `world/tuning.json`, and the
+  file's values beat the preset's, so 0.5.0's new defaults (and this batch's) never reached such an install. `WorldTuning.Reload`:
+  a built-in preset takes this version's values, logs `Tuning: the preset … takes this version's values: …` and rewrites the file
+  (the placement service reads it). A file that changes a built-in preset on purpose says `"overrides": true` (the tests' `tuned()`).
+  `test_a_built_in_preset_takes_this_versions_values`.
+- **News:** `release*.json` (9 languages) now hold 0.5.1 (with 0.5.0's changes), replacing 0.4.0's.
+- **Tests:** full server suite (362): only the known 20 (16 Windows-only errors, test_auth_identifiers, the distance failed-save test,
+  the two Final Exam tests) after updating three old expectations (daily tasks ×1.5, distance wallet +75, world_policy 900/90/5).
+  `world_spawn_probe` PASS (99 checks), hook tests 10 OK, the hook bundles.
+- **Build:** runtime (hook with "nemeton health", news 0.5.1) and APK 0.5.1, release key
+  (`local/release/witcher-monster-slayer-companion-app-0.5.1-arm64-v8a.apk`). Not installed on the Xiaomi yet. Device tests:
+  `local/release/notes-0.5.0/test-checklist.md` H12-H16 and the release's "Please test" list.
+
 ## Current State (2026-10-05)
 **The client:**
 - The phone runs our built client: `local/client/witcher116.apk`, made by `tools/client116/build_client.py` from the clean Play export (`~/witcher_1.1.116_300085`) and the extracted packs (`~/witcher_1.1.116_packs`).

@@ -3953,3 +3953,9 @@ dialog .facts {
   #view-rewards td:before { content: attr(data-label); display: block; font-size: 12px; font-weight: 600; margin-bottom: 4px; }
   #view-rewards textarea.items { min-width: 0; }
 }
+/* "Place on the map": the bar above the map, so its confirm and outcome stay beside the map (0.5.1) */
+.map-place { margin:0 0 14px; }
+.map-place fieldset { display:flex; flex-wrap:wrap; gap:10px 14px; align-items:end; margin:0; padding:12px 14px; }
+.map-place label { margin:0; min-width:min(100%, 180px); }
+.map-place .button-row { margin:0; }
+.map-place #place-status { margin:8px 0 0; }

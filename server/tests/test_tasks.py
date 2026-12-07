@@ -75,7 +75,7 @@ class TaskTests(base.PrototypeTests):
         with concurrent.futures.ThreadPoolExecutor(2) as pool:
             results = list(pool.map(lambda client: self.claim(client, task), [c, other]))
         self.assertEqual(sum(r[0] == 0 for r in results), 1)
-        expected = before + 2 * next(d['gold'] for d in self.kills(1) if d['id'] == task)   # Revival: tasks.goldPercent 200
+        expected = before + round(1.5 * next(d['gold'] for d in self.kills(1) if d['id'] == task))   # Revival: tasks.goldPercent 150
         self.assertEqual(self.player_info(c)['gold'], expected)
         self.assertNotEqual(self.claim(c, task)[0], 0)
         remaining = self.daily(c)[0]

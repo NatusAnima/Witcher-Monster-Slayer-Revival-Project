@@ -73,9 +73,10 @@ public sealed class TaskCatalog : IDisposable
                 bool Keeps(Definition[] old, Definition[] next) => old.All(d => next.Any(n => n.Id == d.Id &&
                     JsonSerializer.Serialize(Stable(n), Json) == JsonSerializer.Serialize(Stable(d), Json)));
                 if (!Keeps(previous.Daily.Tasks, candidate.Daily.Tasks) || !Keeps(previous.Trinkets.Trinkets, candidate.Trinkets.Trinkets) ||
-                    previous.Timed.Events.Any(e => !candidate.Timed.Events.Any(n => JsonSerializer.Serialize(n, Json) == JsonSerializer.Serialize(e, Json))) ||
                     JsonSerializer.Serialize(previous.Hunt with { Streak = true }, Json) != JsonSerializer.Serialize(candidate.Hunt with { Streak = true }, Json))
                     throw new InvalidDataException("Task catalogue cannot remove or redefine persisted IDs; use new IDs and retain old records.");
+                if (EventChange(previous.Timed.Events, candidate.Timed.Events, DateTimeOffset.UtcNow.ToUnixTimeSeconds()) is { } why)
+                    throw new InvalidDataException(why);
             }
             string pending = path + ".pending";
             try
@@ -143,6 +144,23 @@ public sealed class TaskCatalog : IDisposable
         Hunt = c.Hunt with { Streak = true },
     }, Json);
 
+    /// <summary>Why [next] cannot replace the timed events [before] at [now], or null. Players keep their records, so an event
+    /// that has ended stays as it was and a running one may only end sooner (its End earlier, still after its Start). One that
+    /// has not started may change or go: the game only learns of an event while it runs (TaskEngine). New ones may be added.</summary>
+    public static string? EventChange(Event[] before, Event[] next, long now)
+    {
+        string Text(Event e) => JsonSerializer.Serialize(e, Json);
+        foreach (var e in before.Where(e => e.Start <= now))
+        {
+            bool running = e.End >= now;
+            var n = next.FirstOrDefault(x => x.Id == e.Id);
+            if (n is not null && (Text(n) == Text(e) || running && n.End <= e.End && Text(n with { End = e.End }) == Text(e))) continue;
+            return running ? $"The event \"{e.Name}\" is running: it can only end sooner, and it stays in the catalogue."
+                : $"The event \"{e.Name}\" has ended: it stays in the catalogue as it was.";
+        }
+        return null;
+    }
+
     public static void Validate(Catalog c)
     {
         if (c.Daily.SchemaVersion != 1 || c.Hunt.SchemaVersion != 1 || c.Timed.SchemaVersion != 1 || c.Trinkets.SchemaVersion != 1 ||
@@ -160,8 +178,8 @@ public sealed class TaskCatalog : IDisposable
         if (c.Timed.Events.Select(e => e.Id).Distinct().Count() != c.Timed.Events.Length)
             throw new InvalidDataException("Duplicate event IDs.");
         var sorted = c.Timed.Events.OrderBy(e => e.Start).ToArray();
-        if (sorted.Zip(sorted.Skip(1)).Any(p => p.First.End >= p.Second.Start))
-            throw new InvalidDataException("Overlapping timed events.");
+        if (sorted.Zip(sorted.Skip(1)).FirstOrDefault(p => p.First.End >= p.Second.Start) is ({ } first, { } second))
+            throw new InvalidDataException($"The timed events \"{first.Name}\" and \"{second.Name}\" overlap: the game shows one event at a time.");
         var all = c.All.ToArray();
         if (all.Any(d => d is null)) throw new InvalidDataException("Null task definition.");
         if (all.Select(d => d.Id).Distinct().Count() != all.Length) throw new InvalidDataException("Duplicate task IDs.");

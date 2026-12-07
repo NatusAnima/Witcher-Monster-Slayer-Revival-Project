@@ -221,4 +221,64 @@ class PlacementAdminTests(unittest.TestCase):
         self.assertIsNone(self.request('profiles/'+other_id+'/blacksmith')[1]['place'])
         self.assertEqual(self.request('receipts/'+moved['receipt']['id']+'/backup')[0],409)
 
+    def test_the_map_places_a_monster_a_herb_a_nemeton_line_up_and_a_quest_marker(self):
+        # 0.5.1: the map's menu puts things at a tapped spot (a field report: moving a nemeton seemed to do nothing).
+        from test_prototype import PrototypeTests as Map, SPECIES_BY_ID, Reader
+        import s2cells
+        service,projection=self.sidecar()
+        client,profile=self.profile('synthetic-place')
+        client.rpc(3)
+        self.server.stop()
+        path=self.directory/'profiles'/(profile+'.json')
+        saved=json.loads(path.read_text());saved['QuestStage'],saved['Facts']='jv_done',{'100':4,'53':4,'1000':1,'1001':1,'1003':1};path.write_text(json.dumps(saved))
+        self.restart()
+        client,profile=self.profile('synthetic-place')
+        route='profiles/'+profile+'/place'
+        lat,lng=projection.latlng(40,40)
+        monster=dict(kind='monster',what=27,lat=lat,lng=lng)
+        self.assertEqual(self.request(route,'POST',monster)[0],404)   # it pays like any monster: only with the debug tools
+        self.restart(Admin__DebugTools='true')
+        client,profile=self.profile('synthetic-place')
+        self.assertEqual(self.request(route,'POST',dict(monster,what=999999))[0],400)
+        status,placed=self.request(route,'POST',monster)
+        self.assertEqual(status,200);self.assertEqual(placed['receipt']['action'],'profile-place-monster')
+        bush_at=projection.latlng(-40,40)
+        self.assertEqual(self.request(route,'POST',dict(kind='herb',what=3,lat=bush_at[0],lng=bush_at[1]))[0],200)
+        around=iter(s2cells.neighbors(self.cell)*4)
+        def world():
+            # Another pair of cells each time: the game server shares an answer for the same cells for ten seconds.
+            w=Map.locations_by_cell(client.rpc(40,I(2)+Q(self.cell)+Q(next(around))))
+            return w,{place:at for rows in w['cells'].values() for place,at,_ in rows}
+        w,places=world()
+        beast,=[m for m in w['monsters'] if m['place'].startswith('lab-placed-')]
+        bush,=[h for h in w['herbs'] if h['place'].startswith('lab-placed-')]
+        self.assertEqual((beast['monster'],bush['herb']),(27,3))
+        self.assertAlmostEqual(places[beast['place']][0],lat,places=4);self.assertAlmostEqual(places[bush['place']][1],bush_at[1],places=4)
+        # Beaten and picked: gone for good.
+        self.assertEqual(client.rpc(41,Q(beast['instance'])),b'\1')
+        client.rpc(8,b'\1'+I(13)+I(0)*13+b'\0')
+        self.assertEqual(Reader(client.rpc(19,Q(bush['instance']))).byte(),1)
+        w,_=world()
+        self.assertEqual([m for m in w['monsters'] if m['place'].startswith('lab-placed-')],[])
+        self.assertEqual([h for h in w['herbs'] if h['place'].startswith('lab-placed-')],[])
+        # A nemeton with its line-up chosen: the specters' (a family of the old classes too).
+        current=self.request('nemeton-pins')[1]
+        at=projection.latlng(-60,-60)
+        pins=dict(schemaVersion=1,pins=[dict(id='pin-1',lat=at[0],lng=at[1],template='pack',family=7)],removed=[])
+        self.assertEqual(self.request('nemeton-pins','PUT',dict(revision=current['revision'],document=dict(pins,pins=[dict(pins['pins'][0],template='boss')])))[0],400)
+        self.assertEqual(self.request('nemeton-pins','PUT',dict(revision=current['revision'],document=pins))[0],200)
+        self.assertEqual(self.request('nemeton-pins')[1]['document']['pins'][0]['family'],7)
+        w,_=world()
+        nest,=[n for n in w['nests'] if n['place'].startswith(f'lab-{self.cell:016x}-')]
+        self.assertEqual(SPECIES_BY_ID[nest['boss']]['family'],7)
+        # A quest marker: one of those on offer, at the tapped spot.
+        quests=self.request('profiles/'+profile+'/quest-places')[1]
+        self.assertTrue(quests);self.assertTrue(all(q['quest'] for q in quests))
+        spot=projection.latlng(70,-20)
+        self.assertEqual(self.request('profiles/'+profile+'/quest-place','POST',dict(key='nothing',lat=spot[0],lng=spot[1]))[0],409)
+        status,moved=self.request('profiles/'+profile+'/quest-place','POST',dict(key=quests[0]['key'],lat=spot[0],lng=spot[1]))
+        self.assertEqual(status,200);self.assertEqual(moved['receipt']['outcome'],'applied')
+        place=next(q for q in self.request('profiles/'+profile+'/quest-places')[1] if q['key']==quests[0]['key'])['place']
+        self.assertAlmostEqual(place['lat'],spot[0],places=5)
+
 if __name__=='__main__':unittest.main()

@@ -9,9 +9,10 @@ public sealed class WorldBalance
 {
     public const int MaximumVersions = 128;
     public const long MaximumStart = 253402298999; // Leave room for a full lifetime in DateTimeOffset.
-    // The default lottery: about one rare in ten (field round 2026-10-31; one in six with 88/18/3 before). Saved schedules
-    // keep their own weights, and rules of 88/18/3 keep their identities.
-    public sealed record Rules(int Common = 90, int Rare = 9, int Legendary = 2,
+    // The default lottery: about one rare in ten (field round 2026-10-31; one in six with 88/18/3 before) and one legendary in
+    // two hundred (maintainer 2026-12-07: "make legendaries feel really rare"; 90/9/2 before). Saved schedules keep their own
+    // weights, and rules of 88/18/3 keep their identities.
+    public sealed record Rules(int Common = 900, int Rare = 90, int Legendary = 5,
         Dictionary<int, int>? SpeciesWeights = null)
     {
         public int Weight(int monster) => SpeciesWeights?.GetValueOrDefault(monster, 1) ?? 1;

@@ -222,6 +222,14 @@ const RVA = {
   quen_condition: 0x18bb734,        // <GetEndPoints>b__0: the shield is up (Player +0xE8); its end point (b__1) breaks it
   perfect_parry_condition: 0x18bbe20,  // <GetEndPoints>b__12: the perfect parry window (the sword module's +0xA8)
   combat_preparation_completed: 0x17e9dfc,  // CombatPreparationNode.HandleCombatPreparationCompleted
+  // A fight's health: PrepareFightNode +0x79 IsNestFight; FightNode +0x110 _player, +0x118 _prepareFightNode;
+  // CharacterConditions +0x10 MaxHP, +0x14 StartHP; HealthModule +0x7C CurrentHP, +0x80 MaxHp
+  nest_clicked: 0x18fa9e4,          // NestOnMapController.OnClicked: a tap on a nemeton (EncounterNest 52)
+  prepare_fight_mechanic: 0x17f3ea0,  // PrepareFightNode.PrepareMechanic: the fight's PlayerConditions from its ports
+  player_prepare_health: 0x18b8a74, // Player.PrepareHealth(PlayerConditions): new HealthModule(MaxHP, StartHP, this, …)
+  health_module_ctor: 0x1afc49c,    // HealthModule..ctor(float maxHp, float currentHp, ICharacter owner, …): owner in x1
+  health_increase: 0x1b01a0c,       // HealthModule.IncreaseHealth(factor): ImproveHealth; CurrentHP = the new MaxHp
+  fight_mechanic_ended: 0x17eea38,  // FightNode.OnEnviroMechanicEnded: a fight's end (a nemeton's goes on to the next)
   lure_init: 0x1952eb4,  // Lure.Init(Item.Creator)
   selectable_interactable: 0x23de3c0,  // UnityEngine.UI.Selectable.set_interactable(bool)
   // BaseWinWindow<object> (RegularWinWindow and NestWinWindow, the won fight's summary): _encounterTime row +0x108, _data
@@ -1085,7 +1093,8 @@ function install(m) {
     // copy with it, so the panel is shown again with only the copy; the children hidden for it are shown again (by name)
     // before the next Refresh, which then shows and hides its own as it does.
     // The prefab saves no click listeners, so the copy has none of Learn's; its first tap asks to be sure, the second sends
-    // ResetSkills (2002) through gps.js customRequest, and the server pushes the skills and points back (GetSkills). One tap can
+    // ResetSkills (2002) through gps.js customRequest with the shown skill (its first rank's Skill.Id +0x20: the server refunds
+    // its ranks and the skills that need them), and the server pushes the skills and points back (GetSkills). One tap can
     // reach OnPointerClick twice, so a second one within half a second is the same tap. Once the game has the skills back,
     // the skill tree and the open details are redrawn: neither does it on PlayerSkills' sync.
     stage('reset skills', () => whenSettings(() => {
@@ -1119,6 +1128,7 @@ function install(m) {
       const refreshSlots = fn(RVA.skill_tree_slots, 'void', ['pointer', 'pointer']);
       const refreshDetails = fn(RVA.skill_details_refresh, 'void', ['pointer', 'pointer']);
       let sure = false, tapped = 0;    // the first tap asked to be sure; the last tap taken (ms)
+      let shown = 0;                    // the skill the details show (its first rank's id)
       let refunded = 0;                 // when the server said done (ms)
       let tree = null, details = null;  // the skill tree and the skill details while they show
       // A slot's level only ever went up, so after a reset the tree kept the old levels (and the game would not learn
@@ -1176,6 +1186,7 @@ function install(m) {
           // a starting skill's first rank is never refunded, so it offers no reset (its bought upgrades do)
           const base = args[1].isNull() ? NULL : args[1].add(0x108).readPointer();
           if (this.level === 0 && !base.isNull() && base.add(0x80).readU8()) this.level = -1;
+          if (this.level >= 0 && !base.isNull()) shown = base.add(0x20).readS32();
           this.highest = args[2].toInt32() & 0xff;
           const names = hidden.get(this.panel.toString());
           if (names === undefined) return;
@@ -1229,7 +1240,9 @@ function install(m) {
               return;
             }
             sure = false;
-            const sent = customRequest(RESET_SKILLS_RPC, new Uint8Array(0), (reply) => {
+            const skill = new Uint8Array(4);
+            new DataView(skill.buffer).setInt32(0, shown, false);
+            const sent = customRequest(RESET_SKILLS_RPC, skill, (reply) => {
               const done = reply.length >= 5 && reply[0] === 1;
               const points = done ? new DataView(reply.buffer, reply.byteOffset).getInt32(1, false) : 0;
               log('reset skills:', done ? 'done, ' + points + ' points back' : 'refused');
@@ -1240,7 +1253,7 @@ function install(m) {
               refunded = Date.now();
               if (!text.isNull()) setText(text, str(word(SKILLS_WERE_RESET)), NULL);
             });
-            log('reset skills:', sent ? 'asked' : 'not sent (no connection yet)');
+            log('reset skills:', sent ? 'asked for skill ' + shown : 'not sent (no connection yet)');
           } catch (e) {
             log('reset skills:', e.message);
           }
@@ -1328,6 +1341,56 @@ function install(m) {
           result.replace(ptr(0));
           if (!said) log('quen perfect parry: a perfect parry kept the shield');
           said = true;
+        },
+      });
+    }));
+    // Tuning combat.nestSharedHealth: a nemeton's three fights share one health bar (Discord 2026-11-27). Each fight starts at
+    // PrepareFightNode's PlayerStartHpInput, which the nemeton graph leaves unconnected (full health): the share of health a
+    // nemeton fight ends with becomes the next one's start. An ImproveHealth at a fight's start (Swift: +50 % vitality) heals
+    // in full, so it keeps that share of the new maximum. A tap on a nemeton, or any other fight, starts afresh.
+    stage('nemeton health', () => whenSettings(() => {
+      if (!SETTINGS['combat.nestSharedHealth']) return;
+      let nest = false, left = null, player = NULL, health = NULL;
+      const percent = (share) => Math.round(share * 100) + '%';
+      Interceptor.attach(m.base.add(RVA.nest_clicked), { onEnter() { left = null; } });
+      Interceptor.attach(m.base.add(RVA.prepare_fight_mechanic), {
+        onEnter(args) {
+          nest = args[0].add(0x79).readU8() !== 0;
+          if (!nest) left = null;
+        },
+      });
+      Interceptor.attach(m.base.add(RVA.player_prepare_health), {
+        onEnter(args) {
+          player = args[0];
+          health = NULL;
+          if (!nest || left === null || args[1].isNull()) return;
+          const max = args[1].add(0x10).readFloat();
+          args[1].add(0x14).writeFloat(Math.max(1, max * left));
+          log('nemeton health: the fight starts at', percent(left), 'of', Math.round(max));
+        },
+      });
+      Interceptor.attach(m.base.add(RVA.health_module_ctor), {
+        onEnter(args) { if (!player.isNull() && args[1].equals(player)) health = args[0]; },
+      });
+      Interceptor.attach(m.base.add(RVA.health_increase), {
+        onEnter(args) { this.module = args[0]; },
+        onLeave() {
+          if (!nest || left === null || health.isNull() || !this.module.equals(health)) return;
+          const max = health.add(0x80).readFloat();
+          health.add(0x7c).writeFloat(Math.max(1, max * left));
+          log('nemeton health: more vitality, still', percent(left), 'of', Math.round(max));
+        },
+      });
+      Interceptor.attach(m.base.add(RVA.fight_mechanic_ended), {
+        onEnter(args) {
+          try {
+            const prepare = args[0].add(0x118).readPointer();
+            if (prepare.isNull() || prepare.add(0x79).readU8() === 0 || health.isNull() ||
+                !args[0].add(0x110).readPointer().equals(player)) return;
+            const hp = health.add(0x7c).readFloat(), max = health.add(0x80).readFloat();
+            left = max > 0 ? Math.min(1, Math.max(0, hp / max)) : null;
+            log('nemeton health: the fight ended with', Math.round(hp), 'of', Math.round(max));
+          } catch (e) { log('nemeton health FAILED:', e.message); }
         },
       });
     }));

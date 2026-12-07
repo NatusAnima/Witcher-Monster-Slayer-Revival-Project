@@ -171,9 +171,10 @@ public static class GameTexts
         Of("Open", "Otwórz", "Öffnen", "Abrir", "Apri", "Ouvrir", "Открыть", "Abrir", "開ける");
 
     /// <summary>The skill details' button while skills can be reset: its word, the second tap it asks for, and when it is done.</summary>
-    public static readonly Dictionary<string, string> ResetSkills = Of("Reset skills", "Zresetuj umiejętności",
-        "Fertigkeiten zurücksetzen", "Restablecer habilidades", "Azzera abilità", "Réinitialiser les compétences",
-        "Сбросить умения", "Redefinir habilidades", "スキルをリセット");
+    // The shown skill's ranks and the skills that need them (PlayerService.HandleResetSkills).
+    public static readonly Dictionary<string, string> ResetSkills = Of("Refund skill", "Zwróć umiejętność",
+        "Fertigkeit erstatten", "Reembolsar habilidad", "Rimborsa abilità", "Rembourser la compétence",
+        "Вернуть умение", "Reembolsar habilidade", "スキルを返却");
 
     // One or two words: the button's label shrinks a longer text to fit (field round 2026-10-26).
     public static readonly Dictionary<string, string> ResetSkillsSure = Of("Confirm?", "Potwierdzić?", "Bestätigen?",
