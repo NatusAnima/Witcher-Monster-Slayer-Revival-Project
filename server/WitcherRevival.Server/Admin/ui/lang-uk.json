@@ -722,7 +722,7 @@
   "Rzadkość potworów": "Рідкість чудовиськ",
   "Stan serwera i katalog": "Стан сервера й каталог",
   "Ustawienia świata": "Налаштування світу",
-  "W rotacji dziennej ustaw wagi i wymagane poziomy; zmiany dotyczą kolejnych losowań. Zasada stempli działa przy następnym sprawdzeniu serii. Nowy katalog definicji jest przygotowywany do osobnego zastosowania w oknie serwisowym, a nie od razu uruchamiany.": "У щоденній ротації задайте ваги й потрібні рівні; зміни стосуються майбутніх розіграшів. Правило штампів діє під час наступної перевірки серії. Новий каталог визначень готується для окремого вікна обслуговування, а не активується негайно.",
+  "W rotacji dziennej ustaw wagi i wymagane poziomy; zmiany dotyczą kolejnych losowań. Zasada stempli działa przy następnym sprawdzeniu serii. Nowy katalog definicji zaczyna działać przy następnym starcie serwera i gry.": "У щоденній ротації задайте ваги й потрібні рівні; зміни стосуються майбутніх розіграшів. Правило штампів діє під час наступної перевірки серії. Новий каталог визначень починає діяти під час наступного запуску сервера й гри.",
   "W ustawieniach świata zmień wagi kategorii, mnożnik gatunku lub limit potworów na komórkę. Mnożnik 0 wyłącza gatunek; 1 przywraca zwykłą częstotliwość.": "У налаштуваннях світу змініть ваги категорій, множник виду або ліміт чудовиськ на комірку. Множник 0 вимикає вид; 1 повертає звичайну частоту.",
   "Wersje robocze, konflikt i odzyskiwanie": "Чернетки, конфлікти й відновлення",
   "Wróć do poprzedniego widoku": "Повернутися до попереднього розділу",

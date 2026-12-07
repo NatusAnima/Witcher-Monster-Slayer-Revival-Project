@@ -114,7 +114,7 @@ def fight_orens(monster):
     a difficulty tier above the first)."""
     species = SPECIES_BY_ID[monster]
     share = (100 + 25 * (species['difficulty'] - 1)) / 100
-    least, most = {1: (3, 7), 2: (10, 15), 3: (20, 25)}[species['rarity']]
+    least, most = {1: (1, 3), 2: (5, 10), 3: (15, 20)}[species['rarity']]
     return round(least * share), round(most * share)
 
 
@@ -1113,10 +1113,10 @@ class PrototypeTests(unittest.TestCase):
             self.assertEqual(prices_in_app[row['inapp_price_id']]['product_type'], 'Consumable')
             self.assertEqual(per_store[row['inapp_price_id']], {'GooglePlay', 'AppStore'})
         self.assertEqual(set(prices_in_app), set(per_store))
-        # Revival's prices (the preset's table): Swallow ×3 40 (60 in the original, TheGamer), deals 40 % off
-        self.assertEqual((bundles[1205]['gold_price'], bundles[1205]['daily_discount'], bundles[2202]['daily_discount']), (40, 40, 0))
+        # Revival's prices (the preset's table): Swallow ×3 45 (60 in the original, TheGamer), deals 30 % off
+        self.assertEqual((bundles[1205]['gold_price'], bundles[1205]['daily_discount'], bundles[2202]['daily_discount']), (45, 30, 0))
         prices = {(r['item_type_id'], r['item_id']): r['gold_price'] for r in data['auto_equip_items_prices']}
-        self.assertEqual((prices[(4, 301)], prices[(3, 201)]), (15, 7))
+        self.assertEqual((prices[(4, 301)], prices[(3, 201)]), (19, 9))
         # The tutorial exam pays nothing (the maintainer's reward list), so a purse of 250 orens; today's deals; a stack of
         # potions and alchemy ingredients.
         c.rpc(57, self.completion_body({3: 1}, instance=self.TUT_EXAM, output='exam_end'))
@@ -1131,17 +1131,17 @@ class PrototypeTests(unittest.TestCase):
         deals = Reader(c.rpc(79)); self.assertEqual(deals.byte(), 1)
         daily = deals.ints()
         self.assertEqual(len(daily), 3)
-        swallow = 24 if 1205 in daily else 40
+        swallow = 31 if 1205 in daily else 45
         self.assertEqual(c.rpc(80, I(1205) + Q(777)), b'\1' + I(1))            # transaction not found yet
         bought = Reader(c.rpc(75, I(1205) + Q(777)))
         self.assertEqual((bought.byte(), bought.integer(), bought.integer()), (1, 1205, 250 - swallow))
         self.assertEqual(c.rpc(80, I(1205) + Q(777)), b'\1' + I(3))            # completed
-        self.assertEqual(c.rpc(75, I(1103) + Q(1))[:5], b'\1' + I(1103))      # tissue ×10: 30, never a deal
-        self.assertEqual(c.rpc(75, I(129) + Q(2))[:5], b'\1' + I(129))        # Fresh herbs: 50
-        gold = 250 - swallow - 30 - 50
+        self.assertEqual(c.rpc(75, I(1103) + Q(1))[:5], b'\1' + I(1103))      # tissue ×10: 35, never a deal
+        self.assertEqual(c.rpc(75, I(129) + Q(2))[:5], b'\1' + I(129))        # Fresh herbs: 55
+        gold = 250 - swallow - 35 - 55
         self.assertEqual(self.player_info(c)['gold'], gold)
-        # The 20-use station costs 180: more than is left, so nothing is bought or charged.
-        self.assertLess(gold, 180)
+        # The 20-use station costs 210: more than is left, so nothing is bought or charged.
+        self.assertLess(gold, 210)
         self.assertEqual(c.rpc(75, I(2202) + Q(3)), b'\0' + I(2202) + I(gold))
         self.assertEqual(self.player_info(c)['gold'], gold)
         self.assertEqual(c.rpc(75, I(99999) + Q(4)), b'\0' + I(99999) + I(gold))   # the unchanged balance
@@ -1206,7 +1206,7 @@ class PrototypeTests(unittest.TestCase):
         # The combat preparation's recommended purchase: one basic oil at its unit price.
         before = self.player_info(c)['gold']
         self.assertEqual(c.rpc(98, I(0) + I(0) + I(301)), b'\1')
-        self.assertEqual((self.player_info(c)['gold'], self.inventory(c)['oils'][301]), (before - 15, 1))
+        self.assertEqual((self.player_info(c)['gold'], self.inventory(c)['oils'][301]), (before - 19, 1))
         # Senses: free without a potion.
         self.assertEqual(c.rpc(42, I(0) + I(0)), b'\1')
         # The item window's remove button: owned amounts only; storages this server does not keep are refused.
@@ -1334,6 +1334,22 @@ class PrototypeTests(unittest.TestCase):
             partial = self.locations_by_cell(c.rpc(40, I(1)+Q(cell)))
             ids = {p[0] for p in world['cells'][cell]}
             self.assertEqual(partial['nests'], [n for n in world['nests'] if n['place'] in ids])
+
+    def test_a_long_session_is_answered_for_more_places_than_a_map_load_holds(self):
+        # Field reports: 290-365 places (over 9 cells of 32, and walking adds more). An unanswered request is resent for
+        # ever, so the map stopped refreshing its monsters until the game was restarted.
+        cells = [0x4704440000000000 + (k << 40) for k in range(3)]
+        url, _ = self.playable_service(lambda ids, epoch: {i: {'center': [10.0, 20.0], 'places': [
+            {'id': f'lab-{int(i):016x}-{epoch}-{n}', 'lat': 10.0 + n / 1000, 'lng': 20.0, 'biomes': [10], 'kind': 'path'}
+            for n in range(24)]} for i in ids})
+        c = self.client(self.start('test-long-session', dict(self.RECONSTRUCTED, Playable__Url=url)))
+        world = self.locations_by_cell(c.rpc(40, I(3) + b''.join(Q(cell) for cell in cells)))
+        place = world['monsters'][0]['place']
+        one = Reader(c.rpc(87, I(1) + S(place)))
+        self.assertEqual(one.byte(), 0)
+        many = Reader(c.rpc(87, I(365) + S(place) * 365))
+        self.assertEqual(many.byte(), 0)
+        self.assertEqual(TestPrototypeHelpers.monster_placements(many), TestPrototypeHelpers.monster_placements(one))
 
     def test_reconstructed_world_monsters_spawn_on_safe_places_and_can_be_fought(self):
         cells = [0x4704440000000000 + (k << 40) for k in range(3)]
@@ -1502,7 +1518,8 @@ class PrototypeTests(unittest.TestCase):
         url, _ = self.playable_service(lambda ids, epoch: {i: {'center': [10.0, 20.0], 'places': [
             {'id': f'lab-{int(i):016x}-{epoch}-{n}', 'lat': 10.0 + n / 1000, 'lng': 20.0, 'biomes': [1], 'kind': 'path'}
             for n in range(6)]} for i in ids})
-        env = dict(self.RECONSTRUCTED, Playable__Url=url)
+        # The classes (Tuning nests.varied off, as Vanilla); the line-ups are in test_rebalance.
+        env = dict(self.RECONSTRUCTED, Playable__Url=url, **self.tuned(**{'nests.varied': 0}))
         server = self.start('test-nest', env)
         c = self.client(server)
         request = I(len(cells)) + b''.join(Q(cell) for cell in cells)
@@ -1623,17 +1640,19 @@ class PrototypeTests(unittest.TestCase):
         self.assertEqual([(row['id'], row['slug']) for row in data['lures']], [
             (501, 'lure_basic'), (502, 'lure_cursed'), (503, 'lure_draconid'), (504, 'lure_elemental'),
             (505, 'lure_hybrid'), (506, 'lure_insectoid'), (507, 'lure_necrophage'), (508, 'lure_ogroid'),
-            (509, 'lure_relict'), (510, 'lure_specter'), (511, 'lure_vampire')])
-        sold = [501, 503, 507, 508, 510]
-        self.assertEqual(data['shop_lures'], [{'item_id': i, 'price': 150} for i in sold])   # Revival (the original: 200)
+            (509, 'lure_relict'), (510, 'lure_specter'), (511, 'lure_vampire'), (512, 'lure_rare'), (513, 'lure_legendary')])
+        sold = list(range(501, 514))     # Revival sells them all (Tuning nests.varied), Vanilla five (test_rebalance)
+        price = lambda lure: {512: 500, 513: 1500}.get(lure, 170)                # the original: 200
+        self.assertEqual(data['shop_lures'], [{'item_id': i, 'price': price(i)} for i in sold])
         self.assertEqual({row['param_name']: row['param_value'] for row in data['game_configuration']},
                          {'nestClearingExp': '500', 'nestDailyLimit': '3', 'nestPlayerMinimalLevel': '10',
-                          'inventoryIncrement': '50', 'basicInteractionRange': '100'})
+                          'inventoryIncrement': '50', 'basicInteractionRange': '80'})
         baits = [row['shop_bundle_id'] for row in data['shop_bundles_layout_group_name_categories']
                  if row['layout_group_name_sub_category'] == 'Baits' and row['shop_bundle_id'] < 5000]   # scrolls from 5000
         self.assertEqual(baits, [1000 + i for i in sold])
         prices = {row['id']: row['gold_price'] for row in data['shop_bundles']}
-        self.assertTrue(all(prices[b] == 150 for b in baits))
+        self.assertTrue(all(prices[b] == price(b - 1000) for b in baits))
+        self.assertEqual({b for b in baits if next(r for r in data['shop_bundles'] if r['id'] == b)['one_time']}, {1512, 1513})
         items = [(row['item_type_id'], row['item_id'], row['amount']) for row in data['shop_bundle_items']
                  if row['shop_bundle_id'] in baits]
         self.assertEqual(items, [(5, i, 1) for i in sold])
@@ -1648,7 +1667,7 @@ class PrototypeTests(unittest.TestCase):
         c = self.client(server)
         self.assertEqual(c.rpc(75, I(1507) + Q(1))[:5], b'\1' + I(1507))
         self.assertEqual(self.inventory(c)['lures'], {507: 1})
-        self.assertEqual(self.player_info(c)['gold'], 350)
+        self.assertEqual(self.player_info(c)['gold'], 330)
         self.assertEqual(c.rpc(50, I(507) + I(1)), b'\1' + I(507) + I(1))
         self.assertEqual(self.inventory(c)['lures'], {})
 
@@ -2086,14 +2105,14 @@ class PrototypeTests(unittest.TestCase):
                 for r in data['shop_bundles_layout_group_name_categories']}
         bundles = {r['id']: r for r in data['shop_bundles']}
         feline = 3004
-        self.assertEqual((tabs[feline], bundles[feline]['gold_price'], bundles[feline]['one_time']), (('Equipment', 'Armors'), 2550, 1))   # Revival (the original: 3400)
+        self.assertEqual((tabs[feline], bundles[feline]['gold_price'], bundles[feline]['one_time']), (('Equipment', 'Armors'), 2890, 1))   # Revival (the original: 3400)
         self.assertEqual(tabs[4008], ('Equipment', 'Silver_Swords'))
         path = self.profile_file('test-gear')
         server.stop()
         profile = json.loads(path.read_text()); profile['Player']['Gold'] = 5000; path.write_text(json.dumps(profile))
         server = self.start('test-gear', self.RECONSTRUCTED); c = self.client(server)
         bought = Reader(c.rpc(75, I(feline) + Q(1)))
-        self.assertEqual((bought.byte(), bought.integer(), bought.integer()), (1, feline, 2450))
+        self.assertEqual((bought.byte(), bought.integer(), bought.integer()), (1, feline, 2110))
         self.assertEqual(Reader(c.rpc(75, I(feline) + Q(2))).byte(), 0)          # once only
         self.assertEqual(c.rpc(11, I(4)), b'\1' + I(4))
         self.assertEqual(equipment(), {'swords': [7, 13], 'armors': [7, 4], 'armor': 4, 'sword': 13})
@@ -2244,8 +2263,10 @@ class PrototypeTests(unittest.TestCase):
         for row in SEASON1['monsters']:
             self.assertEqual(monsters[row['id']]['slug'], row['slug'])
         # 901-902: debug tools; 921-926: trinket attack bonuses; 9, 11, 12, 22, 17: consumables (the original ids, which
-        # the effects panel has icons for); 10000 + a potion's or an oil's id: lasting potions and oils; 13: the scrolls' cooldown
-        lasting = [10000 + row['id'] for row in data['potions']] + [10000 + row['id'] for row in data['oils']]
+        # the effects panel has icons for); 10000 + a potion's or an oil's id: lasting potions and oils, 20000 + a potion's:
+        # lasting potions under armor that improves them; 13: the scrolls' cooldown
+        lasting = [10000 + row['id'] for row in data['potions']] + [10000 + row['id'] for row in data['oils']] + \
+            [20000 + row['id'] for row in data['potions']]
         self.assertEqual([m['id'] for m in data['player_modifiers']],
                          [1, 2, 3, 4, 5, 6, 7, 8, 901, 902, 921, 922, 923, 924, 925, 926, 9, 11, 12, 22, 17, *lasting, 13])
 
@@ -3185,6 +3206,21 @@ class PrototypeTests(unittest.TestCase):
         set_kills(50)                                                # and another at fifty
         self.assertEqual(c.rpc(65, I(3)), b'\1' + I(3) + I(1))
         self.assertEqual(c.rpc(65, I(3)), b'\0' + I(-1) + I(0))
+
+    def test_quest_golem_kills_count_as_the_stone_golem(self):
+        # Discord 2026-11-23: the quest golem's own row (28) showed as a second, empty common Stone Golem.
+        server, c = self.reconstructed()
+        c.rpc(3); c.rpc(3)
+        server.stop()
+        path = self.profile_file('test-fresh')
+        profile = json.loads(path.read_text())
+        profile['Player']['Kills'] = {'27': 1, '28': 1}
+        path.write_text(json.dumps(profile))
+        c = self.client(self.start('test-fresh', self.RECONSTRUCTED))
+        r = Reader(decode_batch(c.rpc(115))[7])
+        kills = dict((r.integer(), r.integer()) for _ in range(r.integer()))
+        self.assertEqual(kills.get(27), 2)
+        self.assertNotIn(28, kills)
 
     def test_player_modifiers_and_friend_actions_answer_without_closing_the_session(self):
         server, c = self.reconstructed()

@@ -26,6 +26,10 @@ namespace WitcherRevival.Server.Net;
 /// Authored: at most one nemeton per level-14 cell, selected by the placement service with neighbor spacing;
 /// older services without placement metadata retain the independent per-cell draw. The monster classes and their make-up from
 /// the monsters this server has rows for, the rarity experience (so that a plain clear gives 575 XP), the loot.
+///
+/// Revival (Tuning nests.varied, Vanilla off; 2026-11-05): any monster of the bestiary can stand in a nemeton, by line-up
+/// templates (Templates) whose weights and rewards are on the Rewards page (RewardTables.NestReward). Still three monsters,
+/// boss last: the standardnestmechanic graph has three fights.
 /// </summary>
 public static class WorldNests
 {
@@ -43,6 +47,9 @@ public static class WorldNests
     public const int VanillaClearingExp = 250;
     public static int ClearingExp => Exp(VanillaClearingExp);
 
+    /// <summary>The clearing experience of a line-up (null: the classes, Tuning alone).</summary>
+    public static int ClearingExpOf(string? template) => ClearingExp * (RewardOf(template)?.ExpPercent ?? 100) / 100;
+
     public static int Exp(int amount) => (int)Math.Min(int.MaxValue / 8, (long)amount *
         (long)WorldTuning.Current.Get(WorldTuning.NestExpPercent) / 100 * (long)WorldTuning.Current.Get(WorldTuning.ExpPercent) / 100);
 
@@ -50,6 +57,12 @@ public static class WorldNests
     // window shows the server's number, so the two never disagree).
     public const int BountyGold = 50;
     public static int Bounty => (int)WorldTuning.Current.Get(WorldTuning.NestGold);
+
+    /// <summary>The bounty of a line-up (null: the classes, Tuning alone).</summary>
+    public static int BountyOf(string? template) => Bounty * (RewardOf(template)?.GoldPercent ?? 100) / 100;
+
+    public static RewardTables.NestReward? RewardOf(string? template) =>
+        template is null ? null : WorldTuning.Current.Rewards.Nests?.GetValueOrDefault(template);
 
     public const int ItemTypeLure = 5;   // Client Lure.GetItemType.
 
@@ -80,9 +93,94 @@ public static class WorldNests
     public static Species? SpeciesOf(int monsterId) => Classes.SelectMany(c => c.Easy.Append(c.Boss))
         .FirstOrDefault(s => s.MonsterId == monsterId);
 
-    /// <summary>A bait: lures row id and slug, the class it lures (null: a random one) and whether the shop sells
-    /// it. Ids Authored (item type 5, the five hundreds); slugs from the client names and icons.</summary>
-    public sealed record Lure(int Id, string Slug, int? Family, bool Sold);
+    // Line-ups (Tuning nests.varied), weakest first; the Rewards page has a row for each.
+    public const string Pack = "pack", Hunter = "hunter", Rivals = "rivals", Twin = "twin", Den = "den";
+
+    public static readonly IReadOnlyList<(string Slug, string Label, string Monsters)> Templates = new[]
+    {
+        (Pack, "Pack", "Three commons of one family"),
+        (Hunter, "Hunter", "Two commons and a rare boss, one family"),
+        (Rivals, "Rivals", "Two commons and a rare boss, three families"),
+        (Twin, "Twin bosses", "A common and two rares, one family"),
+        (Den, "Legendary den", "Two rares and a legendary, one family, once legendaries suit your level"),
+    };
+
+    /// <summary>The bestiary's families (monster_families ids).</summary>
+    public static readonly IReadOnlyList<int> Families = WorldBestiary.All.Select(s => s.Family).Distinct().Order().ToList();
+
+    public static bool Varied => WorldTuning.Current.On(WorldTuning.NestsVaried);
+
+    /// <summary>A template by its Rewards page weight among [allowed].</summary>
+    private static string DrawTemplate(Random rng, IEnumerable<string> allowed)
+    {
+        var rows = allowed.Select(slug => (Slug: slug, Weight: RewardOf(slug)?.Weight ?? 0)).Where(r => r.Weight > 0).ToList();
+        if (rows.Count == 0) return Hunter;
+        int roll = rng.Next(rows.Sum(r => r.Weight));
+        return rows.First(r => (roll -= r.Weight) < 0).Slug;
+    }
+
+    /// <summary>A template's three monsters, boss last, different ones while the family has enough. A rarity the level gate
+    /// leaves out of the family gives way to what it does allow ([level] null: no gate, as for a bought bait).</summary>
+    public static int[] Lineup(string template, int family, long seed, int? level)
+    {
+        var rng = new Random((int)(seed ^ (seed >> 32)) ^ family);
+        var chosen = new HashSet<int>();
+        int Pick(int from, int rarity)
+        {
+            var kin = WorldBestiary.All.Where(s => s.Family == from).ToList();
+            var allowed = kin.Where(s => WorldSpawns.Allowed(s, level)).ToList();
+            var pool = allowed.Where(s => s.Rarity == rarity).ToList();
+            if (pool.Count == 0) pool = allowed.Count > 0 ? allowed : kin;
+            var fresh = pool.Where(s => !chosen.Contains(s.MonsterId)).ToList();
+            if (fresh.Count > 0) pool = fresh;
+            int monster = pool[rng.Next(pool.Count)].MonsterId;
+            chosen.Add(monster);
+            return monster;
+        }
+        if (template == Rivals)
+        {
+            var others = Families.Where(f => f != family).OrderBy(_ => rng.Next()).ToList();
+            return [Pick(others[0], 1), Pick(others[1], 1), Pick(family, 2)];
+        }
+        var (first, second, boss) = template switch
+        {
+            Pack => (1, 1, 1),
+            Twin => (1, 2, 2),
+            Den => (2, 2, 3),
+            _ => (1, 1, 2),
+        };
+        return [Pick(family, first), Pick(family, second), Pick(family, boss)];
+    }
+
+    /// <summary>What a bait brings to a cleared nest.</summary>
+    public sealed record LuredGroup(int[] Monsters, string? Template);
+
+    /// <summary>The monsters a bait brings: with nests.varied a family bait a line-up of its family, the basic bait one of
+    /// another family, and the rare and legendary baits their own template of any family; else the bait's class.</summary>
+    public static LuredGroup? LuredBy(Lure lure, int currentFamily, long classSeed, long seed, int? level)
+    {
+        if (!Varied)
+            return LuredClass(lure, currentFamily, classSeed) is { } lured ? new(Monsters(lured, seed), null) : null;
+        var rng = new Random((int)(seed ^ (seed >> 32)));
+        if (lure.Template is { } own)
+            return new(Lineup(own, Families[rng.Next(Families.Count)], seed, null), own);
+        if (lure.Family is { } family)
+        {
+            string kin = DrawTemplate(rng, [Pack, Hunter, Twin]);
+            return new(Lineup(kin, family, seed, level), kin);
+        }
+        var others = Families.Where(f => f != currentFamily).ToList();
+        string template = DrawTemplate(rng, [Pack, Hunter, Rivals, Twin]);
+        return new(Lineup(template, others[rng.Next(others.Count)], seed, level), template);
+    }
+
+    /// <summary>The experience tier of a nest's monster: its row in the classes, else the bestiary's.</summary>
+    public static int DifficultyOf(int monster) => SpeciesOf(monster)?.Difficulty ?? WorldBestiary.Of(monster)?.Difficulty ?? 1;
+
+    /// <summary>A bait: lures row id and slug, the class it lures (null: a random one), whether the shop sells it without
+    /// nests.varied, and the line-up it forces (the weekly baits). Ids Authored (item type 5, the five hundreds); slugs from
+    /// the client names and icons, the two weekly baits' this project's own (their names: GameTexts, their icons: hook.js).</summary>
+    public sealed record Lure(int Id, string Slug, int? Family, bool Sold, string? Template = null);
 
     public static readonly IReadOnlyList<Lure> Lures = new Lure[]
     {
@@ -90,22 +188,27 @@ public static class WorldNests
         new(504, "lure_elemental", 5, false), new(505, "lure_hybrid", 4, false), new(506, "lure_insectoid", 8, false),
         new(507, "lure_necrophage", 1, true), new(508, "lure_ogroid", 3, true), new(509, "lure_relict", 6, false),
         new(510, "lure_specter", 7, true), new(511, "lure_vampire", 10, false),
+        new(RareBait, "lure_rare", null, false, Twin), new(LegendaryBait, "lure_legendary", null, false, Den),
     };
+
+    public const int RareBait = 512, LegendaryBait = 513;
 
     public const int BaitPrice = 200;   // Community (Digital Trends): a bait costs 200 gold.
 
     public static Lure? LureById(int id) => Lures.FirstOrDefault(l => l.Id == id);
 
-    /// <summary>A nemeton of the day: instance id, place, cell, class and its three monsters (boss last).</summary>
-    public sealed record Nest(long InstanceId, string PlaceId, ulong CellId, int Family, int[] Monsters)
+    /// <summary>A nemeton of the day: instance id, place, cell, class, its three monsters (boss last) and its line-up
+    /// template (null: a class, Tuning nests.varied off).</summary>
+    public sealed record Nest(long InstanceId, string PlaceId, ulong CellId, int Family, int[] Monsters, string? Template = null)
     {
         public int Boss => Monsters[^1];
     }
 
     /// <summary>The cell's nemeton for the day's places, the same for every player and request (each player's
     /// fights and clears are theirs, NestDay of their profile). New sidecars designate an anchor or explicitly
-    /// suppress the cell; herbs reserve that anchor. Legacy responses retain their original selection.</summary>
-    public static Nest? ForCell(PlayableLocations.Cell cell, long epoch)
+    /// suppress the cell; herbs reserve that anchor. Legacy responses retain their original selection. [level] keeps the
+    /// legendary den and monsters beyond the level gate out of a varied nemeton (its place and id never depend on it).</summary>
+    public static Nest? ForCell(PlayableLocations.Cell cell, long epoch, int? level = null)
     {
         var herbs = WorldHerbs.ForCell(cell).Select(h => h.PlaceId).ToHashSet();
         long seed = WorldSpawns.StableHash($"{cell.Id}:{epoch}:nest");
@@ -114,9 +217,16 @@ public static class WorldNests
         var place = cell.HasNestPlacement ? places.FirstOrDefault(p => p.Id == cell.NestPlaceId)
             : places.FirstOrDefault(p => !herbs.Contains(p.Id)) ?? places.FirstOrDefault();
         if (place is null) return null;
+        long id = WorldSpawns.StableHash($"{cell.Id}:{epoch}:nest:{place.Id}") & long.MaxValue;
+        if (Varied)
+        {
+            int family = Families[rng.Next(Families.Count)];
+            bool legendaries = WorldBestiary.All.Any(s => s.Rarity == 3 && WorldSpawns.Allowed(s, level));
+            string template = DrawTemplate(rng, Templates.Select(t => t.Slug).Where(t => t != Den || legendaries));
+            return new Nest(id | 1L << 59, place.Id, cell.Id, family, Lineup(template, family, seed, level), template);
+        }
         int roll = rng.Next(Classes.Sum(c => c.Weight));
         var nestClass = Classes.First(c => (roll -= c.Weight) < 0);
-        long id = WorldSpawns.StableHash($"{cell.Id}:{epoch}:nest:{place.Id}") & long.MaxValue;
         return new Nest(id | 1L << 59, place.Id, cell.Id, nestClass.Family, Monsters(nestClass, seed));
     }
 

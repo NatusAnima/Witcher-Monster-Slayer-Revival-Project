@@ -722,7 +722,7 @@
   "Rzadkość potworów": "Monster rarity",
   "Stan serwera i katalog": "Server status and catalogue",
   "Ustawienia świata": "World settings",
-  "W rotacji dziennej ustaw wagi i wymagane poziomy; zmiany dotyczą kolejnych losowań. Zasada stempli działa przy następnym sprawdzeniu serii. Nowy katalog definicji jest przygotowywany do osobnego zastosowania w oknie serwisowym, a nie od razu uruchamiany.": "Set weights and required levels in daily rotation; changes affect future draws. The stamp rule applies at the next streak check. A new definition catalogue is staged for a separate maintenance window, not activated immediately.",
+  "W rotacji dziennej ustaw wagi i wymagane poziomy; zmiany dotyczą kolejnych losowań. Zasada stempli działa przy następnym sprawdzeniu serii. Nowy katalog definicji zaczyna działać przy następnym starcie serwera i gry.": "Set weights and required levels in daily rotation; changes affect future draws. The stamp rule applies at the next streak check. A new definition catalogue takes effect at the next start of the server and the game.",
   "W ustawieniach świata zmień wagi kategorii, mnożnik gatunku lub limit potworów na komórkę. Mnożnik 0 wyłącza gatunek; 1 przywraca zwykłą częstotliwość.": "In world settings, change category weights, a species multiplier or the monster limit per cell. A multiplier of 0 disables a species; 1 restores its usual frequency.",
   "Wersje robocze, konflikt i odzyskiwanie": "Drafts, conflicts and recovery",
   "Wróć do poprzedniego widoku": "Return to previous view",

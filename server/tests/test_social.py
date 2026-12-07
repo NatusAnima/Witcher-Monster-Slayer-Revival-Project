@@ -289,10 +289,10 @@ class SocialTests(base.PrototypeTests):
         self.assertEqual((root / 'players.json').read_bytes(), identity_before)
         self.assertEqual(json.loads(path.read_text())['Gifts'][actor + ':' + peer], gift)
 
-    def test_social_combat_pack_is_saved_with_fifth_win_and_replay(self):
+    def test_social_combat_pack_is_saved_with_seventh_win_and_replay(self):
         server, a, b = self.social_server(); server.stop()
         path = self.directory / 'profiles' / (server.profile_id() + '.json')
-        data = json.loads(path.read_text()); data['Player']['Kills'] = {'166': 4}; path.write_text(json.dumps(data))
+        data = json.loads(path.read_text()); data['Player']['Kills'] = {'166': 6}; path.write_text(json.dumps(data))
         server = self.start('social-a', self.social_env); a = self.client(server)
         r = Reader(a.rpc(111, I(16) + I(1) + I(1000000) + I(1000000)))
         self.assertEqual(r.byte(), 1); group, = self.summoned_groups(r)
@@ -306,10 +306,10 @@ class SocialTests(base.PrototypeTests):
         self.assertEqual(self.inventory(a)['packs'], {1: 1})
 
     def test_social_combat_pack_rate_is_a_setting(self):
-        # Tuning rewards.packEveryWins 0: the fifth win brings no pack.
+        # Tuning rewards.packEveryWins 0: the seventh win brings no pack.
         server, a, b = self.social_server(); server.stop()
         path = self.directory / 'profiles' / (server.profile_id() + '.json')
-        data = json.loads(path.read_text()); data['Player']['Kills'] = {'166': 4}; path.write_text(json.dumps(data))
+        data = json.loads(path.read_text()); data['Player']['Kills'] = {'166': 6}; path.write_text(json.dumps(data))
         server = self.start('social-a', dict(self.social_env, **self.tuned(**{'rewards.packEveryWins': 0}))); a = self.client(server)
         r = Reader(a.rpc(111, I(16) + I(1) + I(1000000) + I(1000000)))
         self.assertEqual(r.byte(), 1); group, = self.summoned_groups(r)

@@ -722,7 +722,7 @@
   "Rzadkość potworów": "Monsterseltenheit",
   "Stan serwera i katalog": "Serverstatus und Katalog",
   "Ustawienia świata": "Welteinstellungen",
-  "W rotacji dziennej ustaw wagi i wymagane poziomy; zmiany dotyczą kolejnych losowań. Zasada stempli działa przy następnym sprawdzeniu serii. Nowy katalog definicji jest przygotowywany do osobnego zastosowania w oknie serwisowym, a nie od razu uruchamiany.": "Stellen Sie Gewichte und Mindeststufen in der täglichen Rotation ein; Änderungen gelten für kommende Ziehungen. Die Stempelregel greift bei der nächsten Serienprüfung. Ein neuer Definitionskatalog wird für ein separates Wartungsfenster vorbereitet und nicht sofort aktiviert.",
+  "W rotacji dziennej ustaw wagi i wymagane poziomy; zmiany dotyczą kolejnych losowań. Zasada stempli działa przy następnym sprawdzeniu serii. Nowy katalog definicji zaczyna działać przy następnym starcie serwera i gry.": "Stellen Sie Gewichte und Mindeststufen in der täglichen Rotation ein; Änderungen gelten für kommende Ziehungen. Die Stempelregel greift bei der nächsten Serienprüfung. Ein neuer Definitionskatalog wird beim nächsten Start von Server und Spiel wirksam.",
   "W ustawieniach świata zmień wagi kategorii, mnożnik gatunku lub limit potworów na komórkę. Mnożnik 0 wyłącza gatunek; 1 przywraca zwykłą częstotliwość.": "Ändern Sie in den Welteinstellungen Kategoriegewichte, den Multiplikator einer Art oder das Monsterlimit pro Zelle. 0 deaktiviert eine Art; 1 stellt ihre normale Häufigkeit wieder her.",
   "Wersje robocze, konflikt i odzyskiwanie": "Entwürfe, Konflikte und Wiederherstellung",
   "Wróć do poprzedniego widoku": "Zur vorherigen Ansicht",

@@ -831,6 +831,31 @@ class AdminTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'not an unapplied'):
             module.apply(self.admin, self.tasks, self.directory/'profiles', operation)
 
+    def test_a_staged_catalogue_is_applied_at_the_next_server_start(self):
+        # A phone has no maintenance command: the dashboard's event must reach the game by restarting.
+        first = self.request('tasks')[1]['catalogue']
+        event = copy.deepcopy(first['document']['timed']['events'][0])
+        event.update(id=39001, name='synthetic_event', start=2100000000, end=2100600000)
+        for n, task in enumerate(event['tasks']): task['id'] = 19100 + n
+        first['document']['timed']['events'].append(event)
+        status, older = self.request('tasks/staged', 'PUT', first)
+        self.assertEqual(status, 200)
+        second = copy.deepcopy(first)
+        second['document']['timed']['events'][-1]['name'] = 'synthetic_event_newer'
+        status, newer = self.request('tasks/staged', 'PUT', second)
+        self.assertEqual(status, 200)
+        before = (self.tasks/'timed.json').read_bytes()
+        self.server.stop()
+        self.server = Server(self.directory, 'synthetic-admin', self.options)
+        self.addCleanup(self.server.stop)
+        events = json.loads((self.tasks/'timed.json').read_text())['events']
+        self.assertEqual([e['name'] for e in events if e['id'] == 39001], ['synthetic_event_newer'])
+        receipt = lambda r: json.loads((self.admin/'receipts'/(r['receipt']['id']+'.json')).read_text())
+        self.assertEqual(receipt(newer)['outcome'], 'applied')
+        self.assertEqual(receipt(older)['outcome'], 'refused')
+        self.assertEqual(list((self.admin/'staged').iterdir()), [])
+        self.assertEqual((self.admin/'backups'/(newer['receipt']['id']+'-tasks')/'timed.json').read_bytes(), before)
+
     def test_profile_reset_requires_offline_confirmation_and_revision_preserves_identity(self):
         client, profile = self.profile()
         records = self.request('profiles')[1]

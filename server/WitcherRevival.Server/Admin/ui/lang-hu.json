@@ -722,7 +722,7 @@
   "Rzadkość potworów": "Szörnyek ritkasága",
   "Stan serwera i katalog": "Szerverállapot és katalógus",
   "Ustawienia świata": "Világbeállítások",
-  "W rotacji dziennej ustaw wagi i wymagane poziomy; zmiany dotyczą kolejnych losowań. Zasada stempli działa przy następnym sprawdzeniu serii. Nowy katalog definicji jest przygotowywany do osobnego zastosowania w oknie serwisowym, a nie od razu uruchamiany.": "A napi rotációban adja meg a súlyokat és a szükséges szinteket; a változások a következő sorsolásokat érintik. A bélyegszabály a sorozat következő ellenőrzésekor lép életbe. Az új definíciós katalógus külön karbantartási időszakra készül elő, nem aktiválódik azonnal.",
+  "W rotacji dziennej ustaw wagi i wymagane poziomy; zmiany dotyczą kolejnych losowań. Zasada stempli działa przy następnym sprawdzeniu serii. Nowy katalog definicji zaczyna działać przy następnym starcie serwera i gry.": "A napi rotációban adja meg a súlyokat és a szükséges szinteket; a változások a következő sorsolásokat érintik. A bélyegszabály a sorozat következő ellenőrzésekor lép életbe. Az új definíciós katalógus a szerver és a játék következő indításakor lép életbe.",
   "W ustawieniach świata zmień wagi kategorii, mnożnik gatunku lub limit potworów na komórkę. Mnożnik 0 wyłącza gatunek; 1 przywraca zwykłą częstotliwość.": "A világbeállításokban módosítsa a kategóriasúlyokat, egy faj szorzóját vagy a cellánkénti szörnylimitet. A 0 szorzó letiltja a fajt; az 1 visszaállítja a szokásos gyakoriságát.",
   "Wersje robocze, konflikt i odzyskiwanie": "Piszkozatok, ütközések és helyreállítás",
   "Wróć do poprzedniego widoku": "Vissza az előző nézethez",

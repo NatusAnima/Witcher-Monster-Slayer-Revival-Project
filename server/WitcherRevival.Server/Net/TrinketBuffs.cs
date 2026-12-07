@@ -55,7 +55,14 @@ public static class TrinketBuffs
     /// <summary>The summed percentage (or slots) of one kind; a fight bonus counts when it is for every fight or for
     /// [family].</summary>
     public static int Amount(LocalProfileStore.PlayerState? player, Kind kind, int? family = null) =>
-        Of(player).Where(b => b.Kind == kind && (b.Family is null || b.Family == family)).Sum(b => b.Amount);
+        Of(player).Where(b => b.Kind == kind && (b.Family is null || b.Family == family)).Sum(ExpOr);
+
+    // The family trinkets' attack and, before Tuning trinkets.familyExp (0.4.0 feedback), their experience too.
+    private const int FamilyTrinket = 20;
+
+    /// <summary>A bonus's own amount; for a family trinket's experience, the dashboard's.</summary>
+    private static int ExpOr(Buff b) => b is { Kind: Kind.Exp, Family: not null, Amount: FamilyTrinket }
+        ? (int)WorldTuning.Current.Get(WorldTuning.FamilyTrinketExp) : b.Amount;
 
     public static bool Station(LocalProfileStore.PlayerState? player) => Of(player).Any(b => b.Kind == Kind.Station);
 
@@ -74,7 +81,7 @@ public static class TrinketBuffs
     {
         Kind.Herbs => GameTexts.Format(GameTexts.Herbs, b.Amount),
         Kind.NestGold => GameTexts.Format(GameTexts.NestGold, b.Amount),
-        Kind.Exp when b.Family is { } family => GameTexts.Format(GameTexts.FamilyExp, b.Amount, GameTexts.Against[family]),
+        Kind.Exp when b.Family is { } family => GameTexts.Format(GameTexts.FamilyExp, ExpOr(b), GameTexts.Against[family], b.Amount),
         Kind.Exp => GameTexts.Format(GameTexts.FightExp, b.Amount),
         Kind.Ingredients => GameTexts.Format(GameTexts.Ingredients, b.Amount),
         Kind.Slots => GameTexts.Format(GameTexts.Slots, b.Amount),

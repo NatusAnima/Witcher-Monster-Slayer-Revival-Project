@@ -35,7 +35,8 @@ public sealed class LocalProfileStore : IDisposable
     /// profile the dashboard's debug tools changed; Head is the chosen head (customization_heads id); Fight is the encounter
     /// in progress (so its end still pays after a server restart); LevelShown is the last level whose LevelUp window
     /// reached the game (a lost one is sent again after the next boot); Curve is the experience table Exp was earned
-    /// under (1 the original game's, else this project's; Reconstruction.ConvertExp). Older files have none of them.</summary>
+    /// under (Reconstruction.ConvertExp); WeeklyBundles the week each weekly offer was last bought in (Economy.WeekOf). Older
+    /// files have none of them.</summary>
     public sealed record PlayerState(int Exp, int Gold, int SkillPoints, List<int> Skills,
         Dictionary<string, Dictionary<int, int>> Items, List<string> Granted, string? Name = null, byte Gender = 0,
         Dictionary<int, int>? Kills = null, List<SummonedMonsters.Group>? Summons = null,
@@ -46,7 +47,8 @@ public sealed class LocalProfileStore : IDisposable
         Dictionary<long, long>? HerbRespawns = null, NestDay? Nests = null, StoryProgress? Story = null,
         EquipmentState? Equipment = null, Dictionary<long, TransactionRecord>? Transactions = null,
         TaskEngine.State? Tasks = null, AuraUsage? Aura = null, DistanceState? Distance = null, bool? Debug = null,
-        int? Head = null, FightState? Fight = null, int? LevelShown = null, int? Curve = null);
+        int? Head = null, FightState? Fight = null, int? LevelShown = null, int? Curve = null,
+        Dictionary<int, long>? WeeklyBundles = null);
 
     /// <summary>An encounter in progress: a world, summoned or nest fight (Kind "world", "summoned", "nest"), its monster
     /// (or the nest), and the Unix second after which it no longer pays.</summary>
@@ -89,8 +91,8 @@ public sealed class LocalProfileStore : IDisposable
     /// visited nest's state (WorldNests). A new day starts empty.</summary>
     public sealed record NestDay(long Day, int Wins, Dictionary<long, NestProgress> Nests);
 
-    /// <summary>A nest's NestState, its clears today and the monsters a bait brought (null: its own).</summary>
-    public sealed record NestProgress(int State, int Clears, int[]? Monsters);
+    /// <summary>A nest's NestState, its clears today, the monsters a bait brought (null: its own) and their line-up.</summary>
+    public sealed record NestProgress(int State, int Clears, int[]? Monsters, string? Template = null);
 
     /// <summary>An expiring player modifier (Client ExpiringPlayerModifier): player_modifiers id, start and expiry
     /// in Unix seconds; an expiry below 1 never expires.</summary>

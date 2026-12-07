@@ -21,7 +21,7 @@ public static class ClientTexts
     // Not game terms: hook.js uses them for a pack's buttons and its count window's question while packs open from the inventory.
     public const string OpenPackButton = "REVIVAL/OPEN_PACK", OpenPackHeader = "REVIVAL/OPEN_PACK_HEADER";
     // The same for the skill details' button while skills can be reset (Tuning skills.reset): its word, its second tap, done.
-    public const string ResetSkills = "REVIVAL/RESET_SKILLS", ResetSkillsSure = "REVIVAL/RESET_SKILLS_SURE",
+    public const string ResetSkillsPoor = "REVIVAL/RESET_SKILLS_POOR", ResetSkills = "REVIVAL/RESET_SKILLS", ResetSkillsSure = "REVIVAL/RESET_SKILLS_SURE",
         SkillsWereReset = "REVIVAL/SKILLS_RESET";
 
     public static object Build()
@@ -44,6 +44,13 @@ public static class ClientTexts
             replace[$"ITEMS/DESCRIPTIONS/CONSUMABLES/{item.Slug.ToUpperInvariant()}"] = description;
             replace[$"NOTIFICATIONS/EFFECT/{item.ModifierSlug.ToUpperInvariant()}"] = name;
         }
+        if (WorldTuning.Current.On(WorldTuning.NestsVaried))
+        {
+            replace["ITEMS/NAMES/LURES/LURE_RARE"] = GameTexts.RareBaitName;
+            replace["ITEMS/DESCRIPTIONS/LURES/LURE_RARE"] = GameTexts.RareBaitText;
+            replace["ITEMS/NAMES/LURES/LURE_LEGENDARY"] = GameTexts.LegendaryBaitName;
+            replace["ITEMS/DESCRIPTIONS/LURES/LURE_LEGENDARY"] = GameTexts.LegendaryBaitText;
+        }
         if (WorldTuning.Current.On(WorldTuning.OpenPacks))
         {
             replace[OpenPackButton] = GameTexts.Open;
@@ -54,7 +61,9 @@ public static class ClientTexts
         if (WorldTuning.Current.On(WorldTuning.SkillsReset))
         {
             replace[ResetSkills] = GameTexts.ResetSkills;
-            replace[ResetSkillsSure] = GameTexts.ResetSkillsSure;
+            int cost = (int)WorldTuning.Current.Get(WorldTuning.ResetCost);
+            replace[ResetSkillsSure] = cost > 0 ? GameTexts.Format(GameTexts.ResetSkillsPay, cost) : GameTexts.ResetSkillsSure;
+            replace[ResetSkillsPoor] = GameTexts.ResetSkillsPoor;
             replace[SkillsWereReset] = GameTexts.SkillsWereReset;
         }
         // Fights pay orens: the summary's fight-duration row shows them (hook.js "fight orens"; the server sends no time bonus).

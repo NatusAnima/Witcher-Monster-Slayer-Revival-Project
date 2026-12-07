@@ -135,9 +135,10 @@ public sealed partial class AdminServer
             groups = RewardTables.Groups,
             items = RewardItems().Select(i => new { kind = i.Kind, id = i.Id, slug = i.Slug }),
             levels = Reconstruction.MaxLevel,
+            nests = WorldNests.Templates.Select(t => new { slug = t.Slug, label = t.Label, monsters = t.Monsters }),
             shop = Economy.Bundles.Where(b => b.InAppPrice is null).Select(b => new
             {
-                id = b.Id, tab = b.Tab, group = b.Group, oneTime = b.OneTime, vanilla = b.GoldPrice,
+                id = b.Id, tab = b.Tab, group = b.Group, oneTime = b.OneTime, weekly = b.Weekly, vanilla = b.GoldPrice,
                 items = b.Items.Select(i => new { slug = SlugOf(i.Type, i.Item), amount = i.Amount }),
             }),
         };

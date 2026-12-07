@@ -13,7 +13,7 @@ val releaseKey = rootDir.resolve("../local/keys/companion.properties")
 // x.y.z. x: the stage (alpha, beta, ...). y: raise it for a release that touches the game itself; the app then updates
 // the installed game in place. z: raise it for a change to the app alone, which leaves the game as it is.
 // Tag the GitHub release v<version>. versionCode is derived from it, so y and z stay below 100.
-val appVersion = "0.4.0"
+val appVersion = "0.5.0"
 
 android {
     namespace = "io.github.natusanima.slayerrevival"
@@ -43,6 +43,8 @@ android {
     buildTypes {
         getByName("release") {
             signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
+            // Never publish such a build: installed copies refuse it as an update.
+            if (!releaseKey.isFile) logger.warn("w: no ${releaseKey.name}: this release build is signed with the DEBUG key")
         }
         // gradlew assembleDev: a second app beside the published one, with its own server data, map and progress. It shares
         // the one game on the phone (Updates.isDev) and can only run while the other copy's server is stopped: same ports.

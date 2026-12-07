@@ -62,7 +62,7 @@ class TuningApiTests(unittest.TestCase):
         self.assertEqual([defaults[k] for k in ('nests.minLevel', 'nests.perDay', 'xp.perfectParry', 'xp.perfectAttack', 'xp.firstKill',
                                                 'xp.properOil', 'skills.pointsPerLevel', 'bestiary.tierSkillPoints',
                                                 'alchemy.brewTimePercent', 'rewards.packEveryWins', 'skills.auraIntervalMinutes')],
-                         [10, 3, 15, 15, 100, 50, 5, 1, 100, 5, 60])
+                         [10, 3, 15, 15, 100, 50, 5, 1, 100, 7, 60])
         for bad in ({'nests.minLevel': 11}, {'nests.perDay': 0}, {'skills.squallRemains': 0}, {'skills.auraIntervalMinutes': 4},
                     {'skills.auraLifetimeMinutes': 1441}, {'skills.auraIntervalMinutes': 30}):   # the last: longer than its interval
             with self.subTest(bad=bad):
@@ -155,7 +155,7 @@ class TuningApiTests(unittest.TestCase):
         self.assertEqual([vanilla['prices'][str(b)] for b in bundles],
                          [30, 60, 75, 150, 150, 300, 200, 50, 80, 300, 12000, 12000, 500, 4000, 150, 250, 160, 490, 675, 750])
         self.assertEqual([revival['prices'][str(b)] for b in bundles],
-                         [20, 40, 45, 90, 75, 150, 150, 30, 50, 180, 9000, 9000, 250, 2000, 120, 200, 90, 280, 400, 550])
+                         [25, 45, 55, 105, 90, 180, 170, 35, 55, 210, 10200, 10200, 250, 2000, 120, 200, 105, 330, 450, 640])
         self.assertNotIn('77', revival['prices'])                                 # oren packs: real money, never orens
         shop = {b['id']: b for b in page['catalog']['shop']}
         self.assertEqual([(i['slug'], i['amount']) for i in shop[67]['items']],
@@ -169,13 +169,15 @@ class TuningApiTests(unittest.TestCase):
                             price(single[i['slug']]['id']) * i['amount'] / single[i['slug']]['items'][0]['amount']
                             for i in shop[chest]['items'])
                 self.assertLess(price(chest), parts * 0.8, chest)
-        self.assertEqual((revival['packDraws'], vanilla['packDraws']), (3, 1))
+        self.assertEqual((revival['packDraws'], vanilla['packDraws']), (2, 1))
         self.assertEqual(revival['packPool'][0], {'kind': 'ingredients', 'id': 102, 'weight': 50, 'min': 2, 'max': 4})
         discount = next(d for d in self.request('tuning')[1]['definitions'] if d['key'] == 'shop.dailyDiscount')
-        self.assertEqual((discount['default'], discount['vanilla']), (40, 25))
+        self.assertEqual((discount['default'], discount['vanilla']), (30, 25))
         for change, word in (({'prices': dict(revival['prices'], **{'77': 10})}, 'bundle 77'),
                              ({'prices': dict(revival['prices'], **{'1205': 0})}, 'bundle 1205'),
                              ({'packDraws': 0}, 'draws'),
+                             ({'nests': {'hoard': revival['nests']['pack']}}, 'hoard'),
+                             ({'nests': dict(revival['nests'], pack=dict(revival['nests']['pack'], weight=-1))}, 'pack'),
                              ({'packPool': [{'kind': 'swords', 'id': 1, 'weight': 1, 'min': 1, 'max': 1}]}, 'swords 1'),
                              ({'packPool': [{'kind': 'ingredients', 'id': 102, 'weight': 1, 'min': 3, 'max': 2}]}, 'ingredients 102')):
             with self.subTest(word=word):
@@ -190,26 +192,28 @@ class TuningApiTests(unittest.TestCase):
         saved = json.loads(path.read_text()); saved['Player']['Gold'] = 1000; path.write_text(json.dumps(saved))
         self.restart()
         client = self.profile()[0]
-        self.assertEqual(client.rpc(75, admin.I(129) + admin.Q(1)), b'\1' + admin.I(129) + admin.I(950))   # Fresh herbs: 50
+        self.assertEqual(client.rpc(75, admin.I(129) + admin.Q(1)), b'\1' + admin.I(129) + admin.I(945))   # Fresh herbs: 55
         page = self.request('rewards')[1]
         status, _ = self.request('rewards', 'PUT', {'revision': page['revision'],
                                                     'rewards': dict(page['rewards'], prices=dict(page['rewards']['prices'], **{'129': 33}))})
         self.assertEqual(status, 200)
-        self.assertEqual(client.rpc(75, admin.I(129) + admin.Q(2)), b'\1' + admin.I(129) + admin.I(900))
+        self.assertEqual(client.rpc(75, admin.I(129) + admin.Q(2)), b'\1' + admin.I(129) + admin.I(890))
         client.close()
         self.restart()
         client = self.profile()[0]
-        self.assertEqual(client.rpc(75, admin.I(129) + admin.Q(3)), b'\1' + admin.I(129) + admin.I(867))
+        self.assertEqual(client.rpc(75, admin.I(129) + admin.Q(3)), b'\1' + admin.I(129) + admin.I(857))
         client.close()
         # a preset saved before 0.4.0 has no prices or packs: it gets Revival's
         self.server.stop()
         file = self.world / 'presets' / 'custom.json'
         preset = json.loads(file.read_text())
-        for key in ('prices', 'packDraws', 'packPool'): del preset['rewards'][key]
+        for key in ('prices', 'packDraws', 'packPool', 'nests'): del preset['rewards'][key]
         file.write_text(json.dumps(preset))
         self.restart()
         page = self.request('rewards')[1]
-        self.assertEqual((page['preset'], page['rewards']['prices'], page['rewards']['packDraws']), ('custom', revival['prices'], 3))
+        self.assertEqual((page['preset'], page['rewards']['prices'], page['rewards']['packDraws']), ('custom', revival['prices'], 2))
+        self.assertEqual(page['rewards']['nests'], revival['nests'])
+        self.assertEqual([page['catalog']['nests'][n]['slug'] for n in range(5)], list(revival['nests']))
 
     def test_real_weather_can_be_turned_off(self):
         asked = []

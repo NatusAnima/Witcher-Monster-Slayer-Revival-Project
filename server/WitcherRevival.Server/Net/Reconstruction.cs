@@ -9,7 +9,9 @@ public static class Reconstruction
 {
     // ── Levels ──────────────────────────────────────────────────────────────────────────────
     // Two experience tables (Tuning xp.vanillaCurve, fixed for the process: the client reads the level_ups rows once).
-    // Revival: level 1→2 needs 1000 XP and every further level 1000 more than the previous one. Vanilla: the Witcher
+    // Revival: level 1→2 needs 1000 XP and every further level 1000 more than the previous one, and from level 15 on (0.4.0
+    // feedback: levelling too fast, said only from level 15 up) a growing share more. Before 0.5.0 it had no such share
+    // (OldRevivalCurve, level 40 at 780,000); saves earned under an older table move at boot (PlayerService.ConvertExpCurve). Vanilla: the Witcher
     // wiki's XP page, the system "sprzed aktualizacji 1.2" (before update 1.2) as its Polish page says: XP per level
     // 1000…5000 (+500) to level 10, 6000…10000 to 15, 12000…20000 to 20, 25000…45000 to 25, 55000…95000 to 30, then
     // 120k 145k 170k 195k 220k and 270k 345k 445k 570k 700k (level 40 at 3,877,000 in all). Community (DualShockers,
@@ -27,22 +29,42 @@ public static class Reconstruction
     /// <summary>Whether this process uses the original table (Tuning xp.vanillaCurve, read when the world loads).</summary>
     public static bool VanillaCurve { get; set; }
 
-    public static int ExpThreshold(int level) => ExpThreshold(level, VanillaCurve);
+    /// <summary>The tables a profile's PlayerState.Curve can name (older files have none: the old Revival table).</summary>
+    public const int OldRevivalCurve = 0, OriginalCurve = 1, MilderRevivalCurve = 2, RevivalCurve = 3;
 
-    public static int ExpThreshold(int level, bool vanilla) =>
-        vanilla ? VanillaSteps.Take(Math.Clamp(level - 1, 0, MaxLevel - 1)).Sum() : 1000 * (level - 1) * level / 2;
+    /// <summary>The table this process uses.</summary>
+    public static int CurveNow => VanillaCurve ? OriginalCurve : RevivalCurve;
 
-    /// <summary>Experience earned under one table, moved to the other so the level and the progress towards the next
-    /// level stay the same (no level jumps, no skill points gained or lost).</summary>
-    public static int ConvertExp(int exp, bool fromVanilla, bool toVanilla)
+    // Each level's cost: the plain 1000 × level, and from level [from] on [share] more per level past it.
+    private static int[] Steps(int from, double share) => Enumerable.Range(1, MaxLevel - 1).Select(level => level < from ? 1000 * level
+        : (int)Math.Round(10 * level * (1 + share * (level - from + 1))) * 100).ToArray();
+
+    private static readonly int[] RevivalSteps = Steps(15, 0.1211);   // level 20 at 222,100, 30 at 788,700, 40 at 2,000,100
+
+    // Level 40 at 1,199,800: a test build of 2026-11-05, kept only so a save earned under it keeps its level.
+    private static readonly int[] MilderRevivalSteps = Steps(20, 0.0612);
+
+    public static int ExpThreshold(int level) => ExpThreshold(level, CurveNow);
+
+    public static int ExpThreshold(int level, int curve) => curve switch
     {
-        if (fromVanilla == toVanilla) return exp;
+        OriginalCurve => VanillaSteps.Take(Math.Clamp(level - 1, 0, MaxLevel - 1)).Sum(),
+        RevivalCurve => RevivalSteps.Take(Math.Clamp(level - 1, 0, MaxLevel - 1)).Sum(),
+        MilderRevivalCurve => MilderRevivalSteps.Take(Math.Clamp(level - 1, 0, MaxLevel - 1)).Sum(),
+        _ => 1000 * (level - 1) * level / 2,
+    };
+
+    /// <summary>Experience earned under one table, moved to another so the level and the progress towards the next
+    /// level stay the same (no level jumps, no skill points gained or lost).</summary>
+    public static int ConvertExp(int exp, int fromCurve, int toCurve)
+    {
+        if (fromCurve == toCurve) return exp;
         int level = 1;
-        while (level < MaxLevel && exp >= ExpThreshold(level + 1, fromVanilla)) level++;
-        if (level == MaxLevel) return ExpThreshold(MaxLevel, toVanilla) + (exp - ExpThreshold(MaxLevel, fromVanilla));
-        double progress = (exp - ExpThreshold(level, fromVanilla)) /
-                          (double)(ExpThreshold(level + 1, fromVanilla) - ExpThreshold(level, fromVanilla));
-        int from = ExpThreshold(level, toVanilla), to = ExpThreshold(level + 1, toVanilla);
+        while (level < MaxLevel && exp >= ExpThreshold(level + 1, fromCurve)) level++;
+        if (level == MaxLevel) return ExpThreshold(MaxLevel, toCurve) + (exp - ExpThreshold(MaxLevel, fromCurve));
+        double progress = (exp - ExpThreshold(level, fromCurve)) /
+                          (double)(ExpThreshold(level + 1, fromCurve) - ExpThreshold(level, fromCurve));
+        int from = ExpThreshold(level, toCurve), to = ExpThreshold(level + 1, toCurve);
         return Math.Min(to - 1, from + (int)Math.Floor(progress * (to - from)));
     }
 
@@ -799,8 +821,14 @@ public static class Reconstruction
         foreach (var fights in story)
             foreach (var (monster, count) in fights)
                 kills[monster] = kills.GetValueOrDefault(monster) + count;
+        // The Sword in the Stone's golem has a row of its own (28, golem_lvl2_hq01, which its fight needs), named Stone
+        // Golem like the world's 27. The bestiary lists every row, so its fight showed a second, empty common Stone
+        // Golem (Discord, 2026-11-23): it counts as 27.
+        if (kills.Remove(QuestGolemId, out int golem)) kills[StoneGolemId] = kills.GetValueOrDefault(StoneGolemId) + golem;
         return kills;
     }
+
+    private const int StoneGolemId = 27, QuestGolemId = 28;
 
     /// <summary>Outputs that share one reward (either griffin ending, or any horse ending, grants it once).</summary>
     public static string RewardKey(string output) => output switch
@@ -928,7 +956,7 @@ public static class Reconstruction
         Exp: 0, Gold: 0, SkillPoints: 0,
         Skills: Skills.Where(skill => skill.Starting).Select(skill => skill.Id).ToList(),
         Items: new Dictionary<string, Dictionary<int, int>>(),
-        Granted: new List<string>());
+        Granted: new List<string>(), Curve: CurveNow);
 }
 
 /// <summary>Static-data rows derived from <see cref="Reconstruction"/>; keys are verified DataMember names.</summary>
@@ -1062,7 +1090,7 @@ public static class ReconstructionRows
         // client's own GameConfigData defaults for nests as game_configuration rows (GameConfigData.Load keys).
         rows["lures"] = WorldNests.Lures.Select((lure, n) => J(new Dictionary<string, object>
             { ["id"] = lure.Id, ["slug"] = lure.Slug, ["priority"] = n })).ToArray();
-        rows["shop_lures"] = WorldNests.Lures.Where(lure => lure.Sold).Select(lure => J(new Dictionary<string, object>
+        rows["shop_lures"] = WorldNests.Lures.Where(lure => Economy.Offered(Economy.BundleById(1000 + lure.Id)!)).Select(lure => J(new Dictionary<string, object>
             { ["item_id"] = lure.Id, ["price"] = Economy.Price(Economy.BundleById(1000 + lure.Id)!) })).ToArray();
         rows["game_configuration"] = new (string Name, double Value)[]
         {

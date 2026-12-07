@@ -225,7 +225,15 @@ public static class Economy
     // shop.dailyDiscount is the discount.
     public sealed record Bundle(int Id, int GoldPrice, string Tab, string Group, string Layout,
         (int Type, int Item, int Amount)[] Items, int Priority, bool OneTime = false, int DailyDiscount = 25,
-        int? InAppPrice = null);
+        int? InAppPrice = null, bool Weekly = false);
+
+    /// <summary>The week of a weekly offer, Monday to Sunday UTC. To the game it is a one-time offer (one_time), off the shop
+    /// while GetOneTimeShopBundles lists it, so it comes back with the first game start of the next week.</summary>
+    public static long WeekOf(long unixSeconds) => (unixSeconds / 86_400 + 3) / 7;
+
+    /// <summary>The bundles the game should treat as already bought now.</summary>
+    public static List<int> BoughtBundles(LocalProfileStore.PlayerState? player, long unixSeconds) =>
+        [.. player?.OneTimeBundles ?? [], .. (player?.WeeklyBundles ?? []).Where(b => b.Value == WeekOf(unixSeconds)).Select(b => b.Key)];
 
     // ── Oren packs ──────────────────────────────────────────────────────────────────────────
     // Client: the shop's GroupType has Gold (4) and ItemTypeIds.GOLD is 10. When the wallet cannot pay a bundle,
@@ -268,10 +276,11 @@ public static class Economy
             bundles.Add(Single(1000 + oil.Id, oil.FamilyOil ? 150 : 75, "Alchemy", "Oils", TypeOil, oil.Id, 3, priority++));
         foreach (int bomb in new[] { 401 }.Concat(Reconstruction.ExtraBombs.Select(b => b.Id)))
             bundles.Add(Single(1000 + bomb, bomb == 401 ? 150 : 300, "Alchemy", "Bombs", TypeBomb, bomb, 3, priority++));
-        // Baits one at a time (Community, Digital Trends 2021: a bait costs 200 gold), only those whose class
-        // a nemeton can hold (WorldNests).
-        foreach (var lure in WorldNests.Lures.Where(l => l.Sold))
-            bundles.Add(Single(1000 + lure.Id, WorldNests.BaitPrice, "Alchemy", "Baits", TypeLure, lure.Id, 1, priority++) with { DailyDiscount = 0 });
+        // Baits one at a time (Community, Digital Trends 2021: a bait costs 200 gold), those a nemeton can answer (Offered);
+        // the two that force a line-up once a week each (their prices: RewardTables.RevivalPrices).
+        foreach (var lure in WorldNests.Lures)
+            bundles.Add(Single(1000 + lure.Id, WorldNests.BaitPrice, "Alchemy", "Baits", TypeLure, lure.Id, 1, priority++)
+                with { DailyDiscount = 0, OneTime = lure.Template is not null, Weekly = lure.Template is not null });
         // Ingredients and stations (Authored prices); remains come in fives.
         bundles.Add(Single(1000 + Tissue, 50, "Alchemy", "Items", TypeIngredient, Tissue, 10, priority++));
         foreach (var remains in Ingredients.Where(i => i.Family is not null))
@@ -329,8 +338,10 @@ public static class Economy
 
     public const int ScrollBundle = 5000, ConsumableBundle = 6000;
 
-    /// <summary>Whether the shop offers a bundle: scrolls, weather items and oren packs only while the dashboard sells them.</summary>
+    /// <summary>Whether the shop offers a bundle: scrolls, weather items and oren packs only while the dashboard sells them, and
+    /// baits a nemeton can answer (with nests.varied, all of them).</summary>
     public static bool Offered(Bundle bundle) =>
+        (WorldNests.Varied || !bundle.Items.Any(i => i.Type == TypeLure && WorldNests.LureById(i.Item) is { Sold: false })) &&
         (OrenPackOf(bundle.Id) is null || WorldTuning.Current.On(WorldTuning.ShopOrenPacks)) &&
         (!bundle.Items.Any(i => i.Type == SummonScrolls.ItemType) || WorldTuning.Current.On(WorldTuning.ShopScrolls)) &&
         (!bundle.Items.Any(i => i.Type == Consumables.ItemType) || WorldTuning.Current.On(WorldTuning.ShopWeatherItems));

@@ -15,7 +15,7 @@ DEFAULT_ROWS = [
     {'id': 2, 'param_name': 'nestDailyLimit', 'param_value': '3'},
     {'id': 3, 'param_name': 'nestPlayerMinimalLevel', 'param_value': '10'},
     {'id': 4, 'param_name': 'inventoryIncrement', 'param_value': '50'},
-    {'id': 5, 'param_name': 'basicInteractionRange', 'param_value': '100'},   # Tuning map.interactionRange (the game: 67.5)
+    {'id': 5, 'param_name': 'basicInteractionRange', 'param_value': '80'},   # Tuning map.interactionRange (the game: 67.5)
 ]
 DRIVING_PARAMETERS = {'drivingWarningCooldown', 'drivingWarningMinSamples', 'drivingWarningMinSpeed'}
 

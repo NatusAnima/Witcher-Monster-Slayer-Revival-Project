@@ -722,7 +722,7 @@
   "Rzadkość potworów": "Rareté des monstres",
   "Stan serwera i katalog": "État du serveur et catalogue",
   "Ustawienia świata": "Réglages du monde",
-  "W rotacji dziennej ustaw wagi i wymagane poziomy; zmiany dotyczą kolejnych losowań. Zasada stempli działa przy następnym sprawdzeniu serii. Nowy katalog definicji jest przygotowywany do osobnego zastosowania w oknie serwisowym, a nie od razu uruchamiany.": "Réglez les poids et niveaux requis dans la rotation quotidienne ; les changements concernent les prochains tirages. La règle des tampons s’applique à la prochaine vérification de série. Un nouveau catalogue de définitions est préparé pour une maintenance distincte, sans activation immédiate.",
+  "W rotacji dziennej ustaw wagi i wymagane poziomy; zmiany dotyczą kolejnych losowań. Zasada stempli działa przy następnym sprawdzeniu serii. Nowy katalog definicji zaczyna działać przy następnym starcie serwera i gry.": "Réglez les poids et niveaux requis dans la rotation quotidienne ; les changements concernent les prochains tirages. La règle des tampons s’applique à la prochaine vérification de série. Un nouveau catalogue de définitions prend effet au prochain démarrage du serveur et du jeu.",
   "W ustawieniach świata zmień wagi kategorii, mnożnik gatunku lub limit potworów na komórkę. Mnożnik 0 wyłącza gatunek; 1 przywraca zwykłą częstotliwość.": "Dans les réglages du monde, modifiez les poids des catégories, le multiplicateur d’une espèce ou la limite de monstres par cellule. 0 désactive une espèce ; 1 rétablit sa fréquence habituelle.",
   "Wersje robocze, konflikt i odzyskiwanie": "Brouillons, conflits et récupération",
   "Wróć do poprzedniego widoku": "Revenir à la vue précédente",

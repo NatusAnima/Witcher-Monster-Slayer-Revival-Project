@@ -275,7 +275,8 @@ public sealed partial class PlayerService(ILogger<PlayerService> log, IConfigura
             Interlocked.CompareExchange(ref takenForFight, null, taken) == taken)
             foreach (var m in LiveModifiers(profiles.Snapshot().Player, nowSeconds).Where(m => taken.Ids.Contains(m.Id)))
             {
-                var added = ApiProtocol.BuildPush(M_AddPlayerModifier, AddPlayerModifierPayload(0, m));
+                int armor = EquipmentOf(profiles.Snapshot().Player!).Armor;
+                var added = ApiProtocol.BuildPush(M_AddPlayerModifier, AddPlayerModifierPayload(0, m with { Id = LastingEffects.Sent(m.Id, armor) }));
                 await FrameCodec.WriteAsync(stream, Ch_Api, added, ct);
                 log.LogInformation("  TX  Api push Method={Method} lasting effect ({Len}B)", M_AddPlayerModifier, added.Length);
             }
@@ -332,7 +333,9 @@ public sealed partial class PlayerService(ILogger<PlayerService> log, IConfigura
         var push = ApiProtocol.BuildPush(M_LevelUp, BuildLevelUpPush(level));
         await FrameCodec.WriteAsync(stream, Ch_Api, push, ct);
         LevelShown(level);   // only once the window is on its way: a lost one goes out again after the next boot
-        log.LogInformation("  TX  Api push LevelUp level={Level} ({Len}B)", level, push.Length);
+        int exp = profiles.Snapshot().Player?.Exp ?? 0;   // a window for a level the saved experience lacks was reported (D1)
+        log.LogInformation("  TX  Api push LevelUp level={Level} exp={Exp} expLevel={ExpLevel} ({Len}B)", level, exp,
+            Reconstruction.LevelForExp(exp), push.Length);
     }
 
     // A retry can arrive on a reconnected socket while the first request is still running; it waits for that answer
@@ -419,14 +422,15 @@ public sealed partial class PlayerService(ILogger<PlayerService> log, IConfigura
     /// the level and the progress to the next level.</summary>
     private void ConvertExpCurve()
     {
-        int curve = Reconstruction.VanillaCurve ? 1 : 0;
-        if (profiles.Snapshot().Player is not { } current || (current.Curve ?? 0) == curve) return;
+        int curve = Reconstruction.CurveNow;
+        if (profiles.Snapshot().Player is not { } current || (current.Curve ?? Reconstruction.OldRevivalCurve) == curve) return;
         profiles.UpdatePlayer(new Dictionary<int, int>(), null, player => player with
         {
-            Exp = Reconstruction.ConvertExp(player.Exp, (player.Curve ?? 0) == 1, curve == 1), Curve = curve,
+            Exp = Reconstruction.ConvertExp(player.Exp, player.Curve ?? Reconstruction.OldRevivalCurve, curve), Curve = curve,
         });
         log.LogInformation("  Experience moved to the {Curve} level table: {Before} -> {After} (level {Level})",
-            curve == 1 ? "original" : "Revival", current.Exp, profiles.Snapshot().Player!.Exp, Reconstruction.LevelForExp(current.Exp));
+            curve == Reconstruction.OriginalCurve ? "original" : "Revival", current.Exp, profiles.Snapshot().Player!.Exp,
+            Reconstruction.LevelForExp(profiles.Snapshot().Player!.Exp));
     }
 
     // LevelUpResponse list order (Factory.Deserialize 0x1E78330), by the item kinds this server keeps.
@@ -755,6 +759,10 @@ public sealed partial class PlayerService(ILogger<PlayerService> log, IConfigura
 
         log.LogInformation("  BuildInitialPlayerData: {Count} sub-responses, equipped id={Id}, mode={Mode}", marks.Count, equippedId,
             snapshot.Player is null ? "legacy" : "reconstructed");
+        // A quest report can only be read with these, and the report zip has no saved profile.
+        log.LogInformation("  Story state: facts {Facts} outputs {Outputs}",
+            string.Join(',', snapshot.Facts.Where(f => f.Value != 0).OrderBy(f => f.Key).Select(f => $"{f.Key}={f.Value}")),
+            string.Join(',', (snapshot.Player?.Story?.Outputs ?? []).Order()));
         var bytes = b.ToArray();
         for (int i = 0; i < marks.Count; i++)
         {
@@ -889,9 +897,13 @@ public sealed partial class PlayerService(ILogger<PlayerService> log, IConfigura
             b.WriteInt(nest.Boss);
             b.WriteInt(today.Nests.TryGetValue(nest.InstanceId, out var progress) ? progress.State : WorldNests.Default);
         }
-        log.LogInformation("  GetLocationsByCell cells={Cells} places={Places} monsters={Monsters} herbs={Herbs} nests={Nests} " +
-            "givers={Givers} cleared for quests={Cleared}", cells.Count, cells.Sum(c => c.Places.Count), monsters.Count,
-            herbs.Count, nests.Count, givers.Count, dealt - monsters.Count + grown.Count - herbs.Count + allNests - nests.Count);
+        // How many of each rarity the map really shows, and which line-ups, so a report can answer "too many rares?".
+        int OfRarity(int rarity) => monsters.Count(m => (WorldBestiary.Of(m.MonsterId)?.Rarity ?? 1) == rarity);
+        log.LogInformation("  GetLocationsByCell cells={Cells} places={Places} monsters={Monsters} (common {Common}, rare {Rare}, legendary " +
+            "{Legendary}) herbs={Herbs} nests={Nests} ({Templates}) givers={Givers} cleared for quests={Cleared}", cells.Count,
+            cells.Sum(c => c.Places.Count), monsters.Count, OfRarity(1), OfRarity(2), OfRarity(3), herbs.Count, nests.Count,
+            string.Join(',', nests.Select(n => n.Template ?? "class")), givers.Count,
+            dealt - monsters.Count + grown.Count - herbs.Count + allNests - nests.Count);
         RememberRelocationOffers(givers.Select(g => g.Instance));
         RememberAuraPlaces(cells, now);
         if (cfg.GetValue("Admin:Port", 0) > 0 && cells.Count > 0)
@@ -1019,7 +1031,8 @@ public sealed partial class PlayerService(ILogger<PlayerService> log, IConfigura
         long now)
     {
         long epoch = WorldSpawns.PlacesEpoch(now);
-        var nests = cells.Select(cell => WorldNests.ForCell(cell, epoch)).OfType<WorldNests.Nest>().ToList();
+        int? level = snapshot.Player is { } player ? Reconstruction.LevelForExp(player.Exp) : null;
+        var nests = cells.Select(cell => WorldNests.ForCell(cell, epoch, level)).OfType<WorldNests.Nest>().ToList();
         lock (worldGate) foreach (var nest in nests) worldNests[nest.InstanceId] = nest;
         return nests;
     }
@@ -1042,6 +1055,7 @@ public sealed partial class PlayerService(ILogger<PlayerService> log, IConfigura
         if (nest is null) { b.WriteByte(0); return b.ToArray(); }
         var progress = today.Nests.GetValueOrDefault(nest.InstanceId);
         var monsters = progress?.Monsters ?? nest.Monsters;
+        string? template = progress?.Monsters is null ? nest.Template : progress.Template;
         b.WriteByte(1);
         b.WriteLong(nest.InstanceId);
         b.WriteInt(today.Wins);
@@ -1049,8 +1063,8 @@ public sealed partial class PlayerService(ILogger<PlayerService> log, IConfigura
         b.WriteInt(monsters.Length);
         foreach (int monster in monsters) b.WriteInt(monster);
         b.WriteByte((byte)state);
-        b.WriteInt(WorldNests.Bounty);
-        b.WriteInt(WorldNests.ClearingExp);
+        b.WriteInt(WorldNests.BountyOf(template));
+        b.WriteInt(WorldNests.ClearingExpOf(template));
         b.WriteInt(progress?.Clears ?? 0);
         return b.ToArray();
     }
@@ -1075,7 +1089,9 @@ public sealed partial class PlayerService(ILogger<PlayerService> log, IConfigura
         int state = nest is null ? 0
             : Reconstruction.LevelForExp(player!.Exp) < WorldNests.PlayerMinimalLevel ? WorldNests.NotAllowed
             : today.Nests.TryGetValue(id, out var progress) ? progress.State : WorldNests.Default;
-        log.LogInformation("  EncounterNest known={Known} state={State} wins={Wins}", nest is not null, state, today.Wins);
+        var shown = nest is null ? null : today.Nests.GetValueOrDefault(nest.InstanceId);
+        log.LogInformation("  EncounterNest known={Known} state={State} wins={Wins} line-up={Template} monsters={Monsters}", nest is not null,
+            state, today.Wins, shown?.Monsters is null ? nest?.Template : shown.Template, string.Join(',', shown?.Monsters ?? nest?.Monsters ?? []));
         return NestStateResponse(nest, today, state);
     }
 
@@ -1103,13 +1119,13 @@ public sealed partial class PlayerService(ILogger<PlayerService> log, IConfigura
                 if (Reconstruction.LevelForExp(player.Exp) < WorldNests.PlayerMinimalLevel || progress?.State != WorldNests.DefaultClear ||
                     !player.Items.TryGetValue(ItemKinds.Lures, out var lures) || lures.GetValueOrDefault(lureId) < 1)
                     return null;
-                var lured = WorldNests.LuredClass(lure, nest.Family, WorldSpawns.StableHash($"{id}:{today.Day}:{progress.Clears}:lure"));
+                var lured = WorldNests.LuredBy(lure, nest.Family, WorldSpawns.StableHash($"{id}:{today.Day}:{progress.Clears}:lure"),
+                    WorldSpawns.StableHash($"{id}:{today.Day}:{progress.Clears}:{lureId}"), Reconstruction.LevelForExp(player.Exp));
                 if (lured is null) return null;
                 if (--lures[lureId] == 0) lures.Remove(lureId);
-                var monsters = WorldNests.Monsters(lured, WorldSpawns.StableHash($"{id}:{today.Day}:{progress.Clears}:{lureId}"));
                 var nests = new Dictionary<long, LocalProfileStore.NestProgress>(today.Nests)
                 {
-                    [id] = progress with { State = WorldNests.Lured, Monsters = monsters },
+                    [id] = progress with { State = WorldNests.Lured, Monsters = lured.Monsters, Template = lured.Template },
                 };
                 after = today with { Nests = nests };
                 return player with { Nests = after };
@@ -1160,6 +1176,7 @@ public sealed partial class PlayerService(ILogger<PlayerService> log, IConfigura
         int gold = 0, rarityExp = 0, firstExp = 0, attackExp = 0, oilExp = 0, parryExp = 0, clearingExp = 0, boostedExp = 0,
             monsterGold = 0;
         var loot = new List<int>();
+        bool extraItems = false;
         if (profiles.Snapshot().Player is not null)
             profiles.UpdatePlayer(new Dictionary<int, int>(), null, player =>
             {
@@ -1183,33 +1200,43 @@ public sealed partial class PlayerService(ILogger<PlayerService> log, IConfigura
                     return spent || seen || player.Fight is not null || success && TasksEnabled ? player with { Fight = null } : null;
                 }
                 var monsters = progress?.Monsters ?? nest!.Monsters;
+                string? template = progress?.Monsters is null ? nest!.Template : progress.Template;
                 var kills = player.Kills!;
                 foreach (int monster in monsters)
                 {
-                    var species = WorldNests.SpeciesOf(monster);
-                    rarityExp += WorldNests.Exp(Reconstruction.FightExp(monster, species?.Difficulty ?? 1));
-                    monsterGold += Economy.FightGold(monster, species?.Difficulty ?? 1);
+                    int difficulty = WorldNests.DifficultyOf(monster);
+                    rarityExp += WorldNests.Exp(Reconstruction.FightExp(monster, difficulty));
+                    monsterGold += Economy.FightGold(monster, difficulty);
                     if (Reconstruction.AllKills(player, facts).GetValueOrDefault(monster) == 0) firstExp += WorldNests.Exp(Reconstruction.FirstKillExp);
                     kills[monster] = kills.GetValueOrDefault(monster) + 1;
-                    loot.AddRange(Economy.FightLoot(monster, species?.Difficulty ?? 1));
+                    loot.AddRange(Economy.FightLoot(monster, difficulty));
                 }
+                var line = WorldNests.RewardOf(template);
+                if (line?.Remains > 0 && WorldBestiary.FamilyOf(monsters[^1]) is int family && Economy.RemainsOfFamily(family) is int remains)
+                    loot.AddRange(Enumerable.Repeat(remains, line.Remains));
                 loot = Fit(player, Looted(loot, LootPercent(player)));
                 attackExp = WorldNests.Exp(Reconstruction.CriticalHitExp * Sum(Reconstruction.DetailPerfectAttacks));
                 parryExp = WorldNests.Exp(Reconstruction.PerfectParryExp * PerfectParries(Sum));
                 oilExp = WorldNests.Exp(Reconstruction.ProperOilExp * Count(Reconstruction.DetailUsedProperOil));
-                clearingExp = WorldNests.ClearingExp;
-                boostedExp = rarityExp * ExpBonusPercent(player, nest!.Boss) / 100;   // equipment (effect 65) and boosts
+                clearingExp = WorldNests.ClearingExpOf(template);
+                boostedExp = rarityExp * ExpBonusPercent(player, monsters[^1]) / 100;   // equipment (effect 65) and boosts
                 gold = monsterGold + (today.Wins < WorldNests.DailyLimit   // its monsters' orens, and the bounty
-                    ? WorldNests.Bounty * (100 + TrinketBuffs.Amount(player, TrinketBuffs.Kind.NestGold)) / 100 : 0);
+                    ? WorldNests.BountyOf(template) * (100 + TrinketBuffs.Amount(player, TrinketBuffs.Kind.NestGold)) / 100 : 0);
                 AddItems(player, loot.Select(item => (ItemKinds.Ingredients, item, 1)));
+                if (line?.Items is { Length: > 0 } items)
+                {
+                    AddItems(player, items.Select(item => (item.Kind, item.Id, item.Amount)));   // arrive silently, as a quest's scrolls do
+                    extraItems = true;
+                }
                 var nests = new Dictionary<long, LocalProfileStore.NestProgress>(today.Nests)
                 {
                     [nest!.InstanceId] = new(state == WorldNests.Default ? WorldNests.DefaultClear : WorldNests.LuredClear,
-                        (progress?.Clears ?? 0) + 1, progress?.Monsters),
+                        (progress?.Clears ?? 0) + 1, progress?.Monsters, progress?.Template),
                 };
                 return Reconstruction.WithExp(player with { Nests = today with { Wins = today.Wins + 1, Nests = nests }, Fight = null },
                     rarityExp + firstExp + attackExp + oilExp + parryExp + clearingExp + boostedExp, gold);
             }, taskActionFactory: () => success ? new TaskEngine.Action(53, details) : null);
+        if (extraItems) lock (pushGate) pendingPushes.Add(M_GetInventory);
         var after = profiles.Snapshot().Player;
         log.LogInformation("  EndNestCombat win={Win} known={Known} result={Result} gold={Gold} exp={Exp} (monsters {Monsters}, new {First}, " +
             "perfect hits {Attack}, oil {Oil}, parries {Parry}, clearing {Clearing}, bonus {Boosted}; nests at {Nests}%, fights at {Fights}%) " +
@@ -1259,7 +1286,8 @@ public sealed partial class PlayerService(ILogger<PlayerService> log, IConfigura
     {
         var r = new ByteBuffer(req.Data);
         int count = r.ReadInt();
-        if (count < 0 || count > 256) throw new InvalidDataException("Invalid place id list.");
+        // Far above any session (field reports: 290-365): a refused request is never answered, so the game resends it for ever.
+        if (count < 0 || count > 8192) throw new InvalidDataException("Invalid place id list.");
         var placeIds = new List<string>();
         for (int i = 0; i < count; i++) placeIds.Add(r.ReadString());
         var snapshot = profiles.Snapshot();
@@ -1514,7 +1542,7 @@ public sealed partial class PlayerService(ILogger<PlayerService> log, IConfigura
     {
         var b = new ByteBuffer();
         b.WriteByte(1); // Success = true
-        var bought = profiles.Snapshot().Player?.OneTimeBundles ?? new List<int>();
+        var bought = Economy.BoughtBundles(profiles.Snapshot().Player, DateTimeOffset.UtcNow.ToUnixTimeSeconds());
         b.WriteInt(bought.Count);
         foreach (int id in bought) b.WriteInt(id);
         return b.ToArray();
@@ -1543,7 +1571,8 @@ public sealed partial class PlayerService(ILogger<PlayerService> log, IConfigura
             .Concat(TrinketBuffs.Modifiers(snapshot.Player)).ToList();
         b.WriteInt(0);
         b.WriteInt(live.Count);
-        foreach (var m in live) { b.WriteInt(m.Id); b.WriteInt(m.Start); b.WriteInt(Expiry(m)); }
+        int armor = snapshot.Player is null ? 0 : EquipmentOf(snapshot.Player).Armor;
+        foreach (var m in live) { b.WriteInt(LastingEffects.Sent(m.Id, armor)); b.WriteInt(m.Start); b.WriteInt(Expiry(m)); }
     }
 
     /// <summary>The expiry the client reads: a permanent modifier (saved below 1, older saves have 0) is sent as -1, which the
@@ -1632,7 +1661,7 @@ public sealed partial class PlayerService(ILogger<PlayerService> log, IConfigura
         {
             long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
             profiles.UpdatePlayer(new Dictionary<int, int>(), null, player =>
-                player with { Modifiers = LiveModifiers(player, now).Where(m => m.Id != id).ToList() });
+                player with { Modifiers = LiveModifiers(player, now).Where(m => m.Id != LastingEffects.Saved(id)).ToList() });
         }
         log.LogInformation("  RemovePlayerModifier result={Result}", ok ? "removed" : "refused");
         var b = new ByteBuffer();
@@ -1709,6 +1738,8 @@ public sealed partial class PlayerService(ILogger<PlayerService> log, IConfigura
         int exp = player?.Exp ?? 4500;     // Exp (legacy: demonstration value)
         if (boot && player?.LevelShown is int shown && Reconstruction.LevelForExp(exp) > shown)
             exp = Math.Min(exp, Reconstruction.ExpThreshold(shown + 1) - 1);
+        log.LogInformation("  PlayerInfo exp={Exp} level={Level}{Capped}", exp, Reconstruction.LevelForExp(exp),
+            exp != (player?.Exp ?? 4500) ? $" (boot cap, saved {player?.Exp})" : "");
         b.WriteInt(exp);
         b.WriteInt(player?.Head ?? 1);     // Head (customization_heads; 1 = head_caucasian_1), its model by the gender
         // Reconstructed profiles report the tutorial as finished once its fact 3 is set (tut_gravehag/tut_exit).
@@ -2129,18 +2160,20 @@ public sealed partial class PlayerService(ILogger<PlayerService> log, IConfigura
     {
         int refund = 0;
         bool reset = false;
+        int cost = (int)world.Tuning.Get(WorldTuning.ResetCost);
         if (world.Tuning.On(WorldTuning.SkillsReset) && profiles.Snapshot().Player is not null)
             profiles.UpdatePlayer(new Dictionary<int, int>(), null, player =>
             {
                 var learned = player.Skills.Where(id => Reconstruction.SkillById(id) is { Starting: false }).ToList();
+                if (learned.Count == 0) { reset = true; return null; }
+                if (player.Gold < cost) return null;   // hook.js says why on the button
                 reset = true;
-                if (learned.Count == 0) return null;
                 refund = learned.Sum(id => Reconstruction.SkillById(id)!.Cost);
                 player.Skills.RemoveAll(learned.Contains);
-                return player with { SkillPoints = player.SkillPoints + refund };
+                return player with { SkillPoints = player.SkillPoints + refund, Gold = player.Gold - cost };
             });
-        if (reset) lock (pushGate) pendingPushes.Add(63);   // GetSkills
-        log.LogInformation("  ResetSkills result={Result} points={Points}", reset ? "reset" : "refused", refund);
+        if (reset) lock (pushGate) pendingPushes.UnionWith([63, M_GetPlayerInfo]);   // GetSkills, and the wallet
+        log.LogInformation("  ResetSkills result={Result} points={Points} cost={Cost}", reset ? "reset" : "refused", refund, cost);
         var b = new ByteBuffer();
         b.WriteByte(reset ? (byte)1 : (byte)0);
         b.WriteInt(refund);
@@ -2369,6 +2402,7 @@ public sealed partial class PlayerService(ILogger<PlayerService> log, IConfigura
             return player with { Equipment = armor ? gear with { Armor = id } : gear with { Sword = id } };
         });
         log.LogInformation("  Equip {Kind} id={Id} result={Result}", armor ? "armor" : "sword", id, done ? "equipped" : "refused");
+        if (armor && done) lock (pushGate) pendingPushes.Add(M_GetPlayerModifiers);   // lasting potions follow the armor (LastingEffects)
         // Native OnEquipSwordResponse ignores Result: retain the saved selection on refusal.
         return BuildIntResponse(done, done ? id : CurrentEquipment(armor));
     }
@@ -2615,7 +2649,7 @@ public sealed partial class PlayerService(ILogger<PlayerService> log, IConfigura
                     return null;
                 }
                 LocalProfileStore.PlayerState Declined() => player with { Transactions = Record(player, transaction, bundleId, false, now) };
-                if (player.Gold < price || (bundle.OneTime && (player.OneTimeBundles ?? []).Contains(bundleId))) return Declined();
+                if (player.Gold < price || (bundle.OneTime && Economy.BoughtBundles(player, now).Contains(bundleId))) return Declined();
                 // what fits in the bag, counted as the client's CanBuyThisShopItem counts it
                 int space = bundle.Items.Where(i => Economy.KindOf(i.Type) is not null).Sum(i => i.Amount);
                 if (space > 0 && SocialPolicy.Occupied(player) + space > Economy.BagSize(player)) return Declined();
@@ -2640,7 +2674,8 @@ public sealed partial class PlayerService(ILogger<PlayerService> log, IConfigura
                 return player with
                 {
                     Gold = gold, Brewers = brewers, Equipment = gear,
-                    OneTimeBundles = bundle.OneTime ? [.. player.OneTimeBundles ?? [], bundleId] : player.OneTimeBundles,
+                    OneTimeBundles = bundle.OneTime && !bundle.Weekly ? [.. player.OneTimeBundles ?? [], bundleId] : player.OneTimeBundles,
+                    WeeklyBundles = bundle.Weekly ? new(player.WeeklyBundles ?? []) { [bundleId] = Economy.WeekOf(now) } : player.WeeklyBundles,
                     Transactions = Record(player, transaction, bundleId, true, now),
                 };
             });

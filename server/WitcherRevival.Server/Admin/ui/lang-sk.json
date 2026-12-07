@@ -722,7 +722,7 @@
   "Rzadkość potworów": "Vzácnosť príšer",
   "Stan serwera i katalog": "Stav servera a katalóg",
   "Ustawienia świata": "Nastavenia sveta",
-  "W rotacji dziennej ustaw wagi i wymagane poziomy; zmiany dotyczą kolejnych losowań. Zasada stempli działa przy następnym sprawdzeniu serii. Nowy katalog definicji jest przygotowywany do osobnego zastosowania w oknie serwisowym, a nie od razu uruchamiany.": "V dennej rotácii nastavte váhy a požadované úrovne; zmeny platia pre ďalšie žrebovania. Pravidlo pečiatok sa uplatní pri ďalšej kontrole série. Nový katalóg definícií sa pripravuje na samostatné servisné okno, neaktivuje sa ihneď.",
+  "W rotacji dziennej ustaw wagi i wymagane poziomy; zmiany dotyczą kolejnych losowań. Zasada stempli działa przy następnym sprawdzeniu serii. Nowy katalog definicji zaczyna działać przy następnym starcie serwera i gry.": "V dennej rotácii nastavte váhy a požadované úrovne; zmeny platia pre ďalšie žrebovania. Pravidlo pečiatok sa uplatní pri ďalšej kontrole série. Nový katalóg definícií začne platiť pri ďalšom spustení servera a hry.",
   "W ustawieniach świata zmień wagi kategorii, mnożnik gatunku lub limit potworów na komórkę. Mnożnik 0 wyłącza gatunek; 1 przywraca zwykłą częstotliwość.": "V nastaveniach sveta zmeňte váhy kategórií, násobiteľ druhu alebo limit príšer na bunku. Násobiteľ 0 vypne druh; 1 obnoví bežnú častosť.",
   "Wersje robocze, konflikt i odzyskiwanie": "Koncepty, konflikty a obnova",
   "Wróć do poprzedniego widoku": "Späť na predchádzajúci pohľad",

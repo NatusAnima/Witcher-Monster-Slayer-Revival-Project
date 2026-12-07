@@ -33,6 +33,7 @@ builder.Services.AddHostedService(sp => sp.GetRequiredService<GameSocketService>
 builder.Services.AddHostedService<TransportServer>();
 builder.Services.AddHostedService<WitcherRevival.Server.Admin.AdminServer>();
 var app = builder.Build();
+WitcherRevival.Server.Admin.AdminServer.ApplyStagedCatalogue(app.Configuration, app.Logger);
 // Validate task files before creating player storage.
 _ = app.Services.GetRequiredService<TaskCatalog>();
 _ = app.Services.GetRequiredService<WorldPolicy>();

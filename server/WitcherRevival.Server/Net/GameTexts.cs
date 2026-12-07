@@ -43,11 +43,12 @@ public static class GameTexts
         "+{0} % d'expérience en combat", "+{0}% опыта за бои", "+{0}% de experiência em combate", "戦闘の経験値+{0}%");
 
     /// <summary>{0} the percentage, {1} the family (<see cref="Against"/>).</summary>
-    public static readonly Dictionary<string, string> FamilyExp = Of("+{0}% experience and +{0}% attack against {1}",
-        "+{0}% doświadczenia i +{0}% do ataku przeciw {1}", "+{0} % Erfahrung und +{0} % Angriff gegen {1}",
-        "+{0} % de experiencia y +{0} % de ataque contra {1}", "+{0}% di esperienza e +{0}% di attacco contro {1}",
-        "+{0} % d'expérience et +{0} % d'attaque contre {1}", "+{0}% опыта и +{0}% к атаке против {1}",
-        "+{0}% de experiência e +{0}% de ataque contra {1}", "経験値+{0}%、{1}への攻撃+{0}%");
+    /// <summary>{0} the experience, {1} the family, {2} the attack.</summary>
+    public static readonly Dictionary<string, string> FamilyExp = Of("+{0}% experience and +{2}% attack against {1}",
+        "+{0}% doświadczenia i +{2}% do ataku przeciw {1}", "+{0} % Erfahrung und +{2} % Angriff gegen {1}",
+        "+{0} % de experiencia y +{2} % de ataque contra {1}", "+{0}% di esperienza e +{2}% di attacco contro {1}",
+        "+{0} % d'expérience et +{2} % d'attaque contre {1}", "+{0}% опыта и +{2}% к атаке против {1}",
+        "+{0}% de experiência e +{2}% de ataque contra {1}", "経験値+{0}%、{1}への攻撃+{2}%");
 
     /// <summary>The effects panel's name of a trinket's attack bonus: {0} the percentage, {1} the family, {2} the trinket.</summary>
     public static readonly Dictionary<string, string> AttackName = Of("{2}: +{0}% attack against {1}",
@@ -177,6 +178,43 @@ public static class GameTexts
     // One or two words: the button's label shrinks a longer text to fit (field round 2026-10-26).
     public static readonly Dictionary<string, string> ResetSkillsSure = Of("Confirm?", "Potwierdzić?", "Bestätigen?",
         "¿Confirmar?", "Confermi?", "Confirmer ?", "Подтвердить?", "Confirmar?", "確定？");
+
+    /// <summary>The same button when a reset costs orens: {0} the cost. One or two words, as above.</summary>
+    public static readonly Dictionary<string, string> ResetSkillsPay = Of("{0} orens?", "{0} monet?", "{0} Münzen?",
+        "¿{0} monedas?", "{0} monete?", "{0} pièces ?", "{0} монет?", "{0} moedas?", "{0}コイン？");
+
+    /// <summary>The same button when the wallet cannot pay.</summary>
+    public static readonly Dictionary<string, string> ResetSkillsPoor = Of("Too few orens", "Za mało monet", "Zu wenig Münzen",
+        "Faltan monedas", "Monete scarse", "Trop peu de pièces", "Мало монет", "Poucas moedas", "コイン不足");
+
+    /// <summary>The two baits that force a nemeton's line-up (WorldNests.RareBait, LegendaryBait); the game has no such items.</summary>
+    public static readonly Dictionary<string, string> RareBaitName = Of("Rare bait", "Rzadka przynęta", "Seltener Köder", "Cebo raro",
+        "Esca rara", "Appât rare", "Редкая приманка", "Isca rara", "レアな餌");
+
+    public static readonly Dictionary<string, string> RareBaitText = Of(
+        "When placed in a cleared nemeton, lures one common and two rare monsters of a random class. Sold once a week.",
+        "Umieszczona w oczyszczonym nemetonie zwabia jednego pospolitego i dwa rzadkie potwory losowej klasy. W sprzedaży raz w tygodniu.",
+        "In einem gesäuberten Nemeton platziert, lockt er ein gewöhnliches und zwei seltene Monster einer zufälligen Klasse an. Einmal pro Woche erhältlich.",
+        "Colocado en un nemeton despejado, atrae a un monstruo común y dos raros de una clase aleatoria. A la venta una vez por semana.",
+        "Posta in un nemeton ripulito, attira un mostro comune e due rari di una classe casuale. In vendita una volta a settimana.",
+        "Placé dans un nemeton nettoyé, attire un monstre commun et deux rares d'une classe aléatoire. En vente une fois par semaine.",
+        "В очищенном немете приманивает одного обычного и двух редких монстров случайного класса. Продаётся раз в неделю.",
+        "Colocada em um nemeton limpo, atrai um monstro comum e dois raros de uma classe aleatória. À venda uma vez por semana.",
+        "浄化したネメトンに置くと、ランダムな種類の通常モンスター1体とレアモンスター2体をおびき寄せる。週に一度販売。");
+
+    public static readonly Dictionary<string, string> LegendaryBaitName = Of("Legendary bait", "Legendarna przynęta", "Legendärer Köder",
+        "Cebo legendario", "Esca leggendaria", "Appât légendaire", "Легендарная приманка", "Isca lendária", "伝説の餌");
+
+    public static readonly Dictionary<string, string> LegendaryBaitText = Of(
+        "When placed in a cleared nemeton, lures two rare monsters and a legendary one of a random class. Sold once a week.",
+        "Umieszczona w oczyszczonym nemetonie zwabia dwa rzadkie potwory i jednego legendarnego losowej klasy. W sprzedaży raz w tygodniu.",
+        "In einem gesäuberten Nemeton platziert, lockt er zwei seltene Monster und ein legendäres einer zufälligen Klasse an. Einmal pro Woche erhältlich.",
+        "Colocado en un nemeton despejado, atrae a dos monstruos raros y uno legendario de una clase aleatoria. A la venta una vez por semana.",
+        "Posta in un nemeton ripulito, attira due mostri rari e uno leggendario di una classe casuale. In vendita una volta a settimana.",
+        "Placé dans un nemeton nettoyé, attire deux monstres rares et un légendaire d'une classe aléatoire. En vente une fois par semaine.",
+        "В очищенном немете приманивает двух редких монстров и одного легендарного случайного класса. Продаётся раз в неделю.",
+        "Colocada em um nemeton limpo, atrai dois monstros raros e um lendário de uma classe aleatória. À venda uma vez por semana.",
+        "浄化したネメトンに置くと、ランダムな種類のレアモンスター2体と伝説のモンスター1体をおびき寄せる。週に一度販売。");
 
     public static readonly Dictionary<string, string> SkillsWereReset = Of("Refunded", "Zwrócono", "Erstattet", "Reembolsado",
         "Rimborsato", "Remboursé", "Возвращено", "Reembolsado", "返還済み");

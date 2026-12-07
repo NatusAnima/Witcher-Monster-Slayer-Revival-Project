@@ -237,7 +237,7 @@ public sealed partial class AdminServer(IConfiguration cfg, ProfileRegistry regi
                 throw new Refusal(409, "Keep every persisted task and event unchanged; append new IDs for new definitions.");
             var receipt = NewReceipt("task-catalogue", "catalogue", "staged", write.Revision,
                 Digest(JsonSerializer.SerializeToUtf8Bytes(candidate, TaskCatalog.Json)),
-                "Validated and staged only. Apply through the maintenance command with the game stopped, then restart server and LAB.");
+                "Validated and staged. It takes effect at the next start of the server and the game.");
             string stage = LocalProfileStore.PrepareDirectory(Path.Combine(root, "staged", receipt.Id));
             Atomic(Path.Combine(stage, "catalogue.json"), JsonSerializer.SerializeToUtf8Bytes(candidate, TaskCatalog.Json));
             Atomic(Path.Combine(stage, "manifest.json"), JsonSerializer.SerializeToUtf8Bytes(new {
@@ -295,6 +295,53 @@ public sealed partial class AdminServer(IConfiguration cfg, ProfileRegistry regi
         return buffer.ToArray();
     }
     private static async Task<T> Body<T>(HttpRequest request) => JsonSerializer.Deserialize<T>(await Bytes(request, 1024 * 1024), Json) ?? throw new InvalidDataException();
+    /// <summary>Applies the newest catalogue the dashboard staged, before TaskCatalog reads the files (nothing else holds them
+    /// yet). An older one was staged against files that have changed since, so it is refused. trinkets.json stays: the app copies
+    /// its own over it at every start. Every step that can refuse leaves the task files as they were.</summary>
+    public static void ApplyStagedCatalogue(IConfiguration cfg, ILogger log)
+    {
+        if (cfg["Tasks:Directory"] is not { } tasks || cfg["Admin:DataDirectory"] is not { } data) return;
+        string staged = Path.Combine(data, "staged");
+        if (!Directory.Exists(staged)) return;
+        string[] applied = ["daily", "hunt", "timed"];
+        foreach (string stage in Directory.EnumerateDirectories(staged).OrderDescending())
+        {
+            string operation = Path.GetFileName(stage), receiptPath = Path.Combine(data, "receipts", operation + ".json");
+            try
+            {
+                if (JsonSerializer.Deserialize<Receipt>(File.ReadAllBytes(receiptPath), Json) is not { Outcome: "staged" } receipt) continue;
+                try
+                {
+                    byte[] bytes = File.ReadAllBytes(Path.Combine(stage, "catalogue.json"));
+                    if (Digest(bytes) != receipt.After) throw new InvalidDataException("Staged catalogue identity mismatch.");
+                    var candidate = JsonSerializer.Deserialize<TaskCatalog.Catalog>(bytes, TaskCatalog.Json) ?? throw new InvalidDataException();
+                    TaskCatalog.Validate(candidate);
+                    using var manifest = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(stage, "manifest.json")));
+                    var before = manifest.RootElement.GetProperty("before");
+                    string TaskFile(string name) => Path.Combine(tasks, name + ".json");
+                    if (applied.Any(n => Digest(File.ReadAllBytes(TaskFile(n))) != before.GetProperty(n + ".json").GetString()))
+                        throw new InvalidDataException("The task files changed after this catalogue was staged.");
+                    string backup = LocalProfileStore.PrepareDirectory(Path.Combine(data, "backups", operation + "-tasks"));
+                    foreach (string n in applied) Atomic(Path.Combine(backup, n + ".json"), File.ReadAllBytes(TaskFile(n)));
+                    Atomic(TaskFile("daily"), JsonSerializer.SerializeToUtf8Bytes(candidate.Daily, TaskCatalog.Json));
+                    Atomic(TaskFile("hunt"), JsonSerializer.SerializeToUtf8Bytes(candidate.Hunt, TaskCatalog.Json));
+                    Atomic(TaskFile("timed"), JsonSerializer.SerializeToUtf8Bytes(candidate.Timed, TaskCatalog.Json));
+                    receipt = receipt with { Outcome = "applied", At = DateTimeOffset.UtcNow.ToString("O"), Effect = "Catalogue applied at the server's start." };
+                    log.LogInformation("Staged task catalogue {Operation} applied", operation);
+                }
+                catch (Exception e) when (e is IOException or JsonException or InvalidDataException or ArgumentException or KeyNotFoundException or InvalidOperationException)
+                {
+                    receipt = receipt with { Outcome = "refused", At = DateTimeOffset.UtcNow.ToString("O"), Effect = "Not applied: " + e.Message };
+                    log.LogWarning("Staged task catalogue {Operation} refused: {Reason}", operation, e.Message);
+                }
+                Atomic(receiptPath, JsonSerializer.SerializeToUtf8Bytes(receipt, Json));
+                Directory.Delete(stage, true);
+            }
+            catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException)
+            { log.LogWarning("Staged task catalogue {Operation} left as it is: {Reason}", operation, e.Message); }
+        }
+    }
+
     private static Receipt NewReceipt(string action, string target, string result, string? before = null, string? after = null, string? effect = null) =>
         new(DateTimeOffset.UtcNow.ToString("yyyyMMddTHHmmssfffffff") + "-" + Guid.NewGuid().ToString("N")[..12],
             DateTimeOffset.UtcNow.ToString("O"), action, target, result, before, after, effect);

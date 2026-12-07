@@ -36,7 +36,7 @@ class SkillTests(base.PrototypeTests):
         with urllib.request.urlopen(f'http://127.0.0.1:{(server or self.server).http}/staticdata', timeout=3) as response:
             return json.loads(gzip.decompress(response.read()))
 
-    def seed(self, skills, points=100, exp=780000):
+    def seed(self, skills, points=100, exp=2000100):
         # Create via the real serializer, then edit only this stopped temporary synthetic player.
         server = self.start('skill-fixture', self.RECONSTRUCTED)
         client = self.client(server)
@@ -202,12 +202,14 @@ class SkillTests(base.PrototypeTests):
         cost = {s['id']: s['cost'] for s in data['skills']}
         server.stop()
         path = self.profile_file('skill-fixture')
-        saved = json.loads(path.read_text()); saved['Player']['Skills'] = starting + [20, rank2['id']]; path.write_text(json.dumps(saved))
+        saved = json.loads(path.read_text()); saved['Player']['Skills'] = starting + [20, rank2['id']]; saved['Player']['Gold'] = 1000; saved['Player']['LevelAnnounced'] = 40
+        path.write_text(json.dumps(saved))
         for preset, reset in (('vanilla', False), ('revival', True)):
             with self.subTest(preset=preset):
                 server = self.start('skill-fixture', dict(self.RECONSTRUCTED, **self.tuned(preset)))
                 c = self.client(server)
                 c.rpc(119)   # the post-sync gate: from here the session gets pushes
+                gold = self.player_info(c)['gold']
                 answer = c.rpc(2002)
                 if not reset:
                     self.assertEqual(answer, b'\0' + I(0))
@@ -219,7 +221,9 @@ class SkillTests(base.PrototypeTests):
                 self.assertEqual(c.rpc(2002, repeat=True), answer)
                 self.assertEqual(self.skill_state(c), (starting, refund))
                 self.assertIn(63, [method for method, _ in c.pushes])
-                self.assertEqual(c.rpc(2002), b'\1' + I(0))   # nothing left to give back
+                self.assertEqual(self.player_info(c)['gold'], gold - 250)   # Tuning skills.resetCost in Revival, and once
+                self.assertEqual(c.rpc(2002), b'\1' + I(0))   # nothing left to give back, and nothing charged
+                self.assertEqual(self.player_info(c)['gold'], gold - 250)
                 server.stop()
 
 

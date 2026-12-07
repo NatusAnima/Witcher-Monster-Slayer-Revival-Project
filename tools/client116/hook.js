@@ -221,6 +221,8 @@ const RVA = {
   // PlayerSetup.GetEndPoints' closures (+0x10 the player): a blow takes the first end point whose condition holds, Quen first
   quen_condition: 0x18bb734,        // <GetEndPoints>b__0: the shield is up (Player +0xE8); its end point (b__1) breaks it
   perfect_parry_condition: 0x18bbe20,  // <GetEndPoints>b__12: the perfect parry window (the sword module's +0xA8)
+  combat_preparation_completed: 0x17e9dfc,  // CombatPreparationNode.HandleCombatPreparationCompleted
+  lure_init: 0x1952eb4,  // Lure.Init(Item.Creator)
   selectable_interactable: 0x23de3c0,  // UnityEngine.UI.Selectable.set_interactable(bool)
   // BaseWinWindow<object> (RegularWinWindow and NestWinWindow, the won fight's summary): _encounterTime row +0x108, _data
   // +0x140 (CombatWinData.Rewards +0x20: Gold +0x20, TimeExp +0x2C), _totalExp +0x154
@@ -827,9 +829,10 @@ function install(m) {
     // borrow an original one: the trinkets' attack bonuses (921-926) the blacksmith's sword (1), the debug tools'
     // invincibility (901) Maiden's Skin (16) and one-hit kills (902) Dead Honey (18).
     stage('effect icons', () => {
-      // and the lasting potions (LastingEffects: 10000 + the potion's id) Maiden's Skin's, the lasting oils the sword's
+      // and the lasting potions (LastingEffects: 10000 + the potion's id, 20000 + it under armor that improves potions)
+      // Maiden's Skin's, the lasting oils the sword's
       const borrow = (id) => (id >= 921 && id <= 926 ? 1 : id === 901 ? 16 : id === 902 ? 18 :
-        id >= 10200 && id < 10300 ? 16 : id >= 10300 && id < 10400 ? 1 : 0);
+        id >= 10200 && id < 10300 || id >= 20200 && id < 20300 ? 16 : id >= 10300 && id < 10400 ? 1 : 0);
       let presets = null;  // modifier id -> its ModifierGUIPreset
       // The panel updates every frame: once the presets are read, the listener goes
       const update = Interceptor.attach(m.base.add(RVA.modifiers_gui_update), {
@@ -1230,7 +1233,10 @@ function install(m) {
               const done = reply.length >= 5 && reply[0] === 1;
               const points = done ? new DataView(reply.buffer, reply.byteOffset).getInt32(1, false) : 0;
               log('reset skills:', done ? 'done, ' + points + ' points back' : 'refused');
-              if (!done) return;
+              if (!done) {   // the only refusal a learned skill can meet: the wallet (Tuning skills.resetCost)
+                if (!text.isNull()) setText(text, str(word(RESET_SKILLS_POOR)), NULL);
+                return;
+              }
               refunded = Date.now();
               if (!text.isNull()) setText(text, str(word(SKILLS_WERE_RESET)), NULL);
             });
@@ -1325,6 +1331,55 @@ function install(m) {
         },
       });
     }));
+    // A lasting potion or oil taken again: the fight's equipment reads the active modifiers right here, before the server
+    // hears of the preparation (HandleCombatPreparationCompleted 0x17E9DFC), so its answer comes too late and the fight had
+    // the item twice. What this preparation takes leaves the game's list first (any lasting oil: a new one replaces it);
+    // the server gives them back when the fight ends, as for a first drink (LastingEffects).
+    stage('lasting effects', () => {
+      const lastingOil = (id) => id >= 10300 && id < 10400;
+      const itemIds = (list) => {
+        const ids = [];
+        if (list.isNull()) return ids;
+        const items = list.add(0x10).readPointer();
+        for (let i = 0; i < list.add(0x18).readS32(); i++) ids.push(items.add(0x20 + i * 8).readPointer().add(0x14).readS32());
+        return ids;
+      };
+      Interceptor.attach(m.base.add(RVA.combat_preparation_completed), {
+        onEnter(args) {
+          try {
+            const module = args[0].add(0xc0).readPointer();
+            const list = module.isNull() ? NULL : module.add(0x58).readPointer();   // PlayerModifiersModule.Modifiers
+            if (list.isNull()) return;
+            const potions = itemIds(args[1].add(0x30).readPointer());
+            const oil = itemIds(args[1].add(0x28).readPointer()).length > 0;
+            const taken = (id) => (oil && lastingOil(id)) || potions.includes(id - 10000) || potions.includes(id - 20000);
+            const items = list.add(0x10).readPointer(), size = list.add(0x18).readS32();
+            let kept = 0;
+            for (let i = 0; i < size; i++) {
+              const modifier = items.add(0x20 + i * 8).readPointer();
+              if (!taken(modifier.add(0x18).readS32())) items.add(0x20 + kept++ * 8).writePointer(modifier);
+            }
+            if (kept === size) return;
+            for (let i = kept; i < size; i++) items.add(0x20 + i * 8).writePointer(NULL);
+            list.add(0x18).writeS32(kept);
+            log('lasting effects: taken again, counted once:', size - kept);
+          } catch (e) { log('lasting effects FAILED:', e.message); }
+        },
+      });
+    });
+    // The two baits this project adds (WorldNests.RareBait, LegendaryBait) have no icon in the game, whose address is "icon_"
+    // and the item's icon slug (Item.GetSpriteAddress 0x1952514: +0x48, which Lure.Init copies from the row's slug), so they
+    // borrow one, as Item.OverrideIcon does. Their names come from the server's texts, from their own slug (+0x40).
+    stage('bait icons', () => {
+      const borrowed = { lure_rare: 'lure_basic', lure_legendary: 'lure_cursed' };
+      Interceptor.attach(m.base.add(RVA.lure_init), {
+        onEnter(args) { this.lure = args[0]; },
+        onLeave() {
+          const icon = borrowed[read(this.lure.add(0x40).readPointer())];
+          if (icon) this.lure.add(0x48).writePointer(str(icon));
+        },
+      });
+    });
     // Level-ups: the server's LevelUp push (31) as the game takes it (its window follows when the level is above the one
     // the game started with). server.log has the push; this line says the game got it.
     stage('level ups', () => {
@@ -1385,7 +1440,8 @@ const TEXTS = new Map();
 // ClientTexts.OpenPackButton and OpenPackHeader: no game terms, only this hook asks for them
 const OPEN_PACK = 'REVIVAL/OPEN_PACK', OPEN_PACK_HEADER = 'REVIVAL/OPEN_PACK_HEADER';
 // ClientTexts.ResetSkills, ResetSkillsSure, SkillsWereReset, and PlayerService's ResetSkills request
-const RESET_SKILLS = 'REVIVAL/RESET_SKILLS', RESET_SKILLS_SURE = 'REVIVAL/RESET_SKILLS_SURE', SKILLS_WERE_RESET = 'REVIVAL/SKILLS_RESET';
+const RESET_SKILLS = 'REVIVAL/RESET_SKILLS', RESET_SKILLS_SURE = 'REVIVAL/RESET_SKILLS_SURE', SKILLS_WERE_RESET = 'REVIVAL/SKILLS_RESET',
+  RESET_SKILLS_POOR = 'REVIVAL/RESET_SKILLS_POOR';
 const RESET_SKILLS_RPC = 2002;
 const RESET_BUTTON = 'Revival Reset Skills';   // the skill details' own button (the reset skills stage)
 // PlayerService's push after a won fight that paid orens: [int orens]

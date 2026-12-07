@@ -49,7 +49,7 @@ public sealed class WorldTuning
         AttackAdrenaline = "skills.attackAdrenaline", EventAdrenaline = "skills.eventAdrenaline",
         InitialAdrenaline = "skills.initialAdrenaline", SurvivalChance = "skills.survivalChance",
         SignRecoveryChance = "skills.signRecoveryChance", BombAngle = "skills.bombAngle", AuraInterval = "skills.auraIntervalMinutes",
-        AuraLifetime = "skills.auraLifetimeMinutes", SkillsReset = "skills.reset", LastingMinutes = "combat.lastingMinutes",
+        AuraLifetime = "skills.auraLifetimeMinutes", SkillsReset = "skills.reset", ResetCost = "skills.resetCost", NestsVaried = "nests.varied", FamilyTrinketExp = "trinkets.familyExp", LastingMinutes = "combat.lastingMinutes",
         BlacksmithDamage = "combat.blacksmithDamage", InteractionRange = "map.interactionRange",
         QuenPerfectParry = "combat.quenPerfectParry", PerfectParriesAsParries = "tasks.perfectParriesAsParries",
         FightGoldCommonMin = "rewards.fightGoldCommonMin", FightGoldCommonMax = "rewards.fightGoldCommonMax",
@@ -100,7 +100,7 @@ public sealed class WorldTuning
         Share("urban", "Near houses", "within 60 m of a building: the streets and footpaths of a town", 40),
         new(InteractionRange, "Places", "Reach on the map",
             "How far from you monsters, herbs, nemeta and quest places can be tapped (the game's basicInteractionRange: 67.5 m " +
-            "in the original).", StaticApply, 100, 30, 300, 0.5, "m", 67.5),
+            "in the original).", StaticApply, 80, 30, 300, 0.5, "m", 67.5),
         new("places.offPath", "Places", "Distance beside paths",
             "How far a place stands beside a footpath or track (every other one half as far again), in a park or wood if there " +
             "is one, else on any ground clear of roads, buildings and water; beside a street, a third of it farther out. " +
@@ -140,7 +140,8 @@ public sealed class WorldTuning
             "goes by the skulls shown (100, 175, 250, 600).", "The next fight.", 1, 0, 1, 1, Switch),
         new(VanillaCurve, "Experience", "Original level table",
             "1 uses the original game's experience table (level 10 at 27,000, level 40 at 3,877,000); 0 this project's (level 10 at " +
-            "45,000, level 40 at 780,000). Your level stays as it is when you switch; only the experience to the next level changes.",
+            "45,000, level 20 at 222,100, level 30 at 788,700, level 40 at about 2,000,000). Your level stays as it is when you switch; only the experience " +
+            "to the next level changes.",
             StaticApply, 0, 0, 1, 1, Switch, 1),
         new(DeflectsAsParries, "Experience", "Deflected blows count as perfect parries",
             "1 pays the perfect-parry experience for blows deflected with Hit Reflection: once it is learnt, the game counts every " +
@@ -171,23 +172,23 @@ public sealed class WorldTuning
         new(FightGoldCommonMin, "Rewards", "Orens from a common monster, at least",
             "A won fight against a common monster pays a random amount from this to the most (a nemeton's monsters too, beside " +
             "its own gold), more for a harder one (Orens for each harder tier). The fight's summary shows it in the line the " +
-            "game kept for the fight's duration. The original game paid none.", "The next fight.", 3, 0, 1000, 1, "orens", 0),
+            "game kept for the fight's duration. The original game paid none.", "The next fight.", 1, 0, 1000, 1, "orens", 0),
         new(FightGoldCommonMax, "Rewards", "Orens from a common monster, at most",
-            "The most a common monster pays; below the least, it pays the least.", "The next fight.", 7, 0, 1000, 1, "orens", 0),
+            "The most a common monster pays; below the least, it pays the least.", "The next fight.", 3, 0, 1000, 1, "orens", 0),
         new(FightGoldRareMin, "Rewards", "Orens from a rare monster, at least",
-            "The same for a rare monster.", "The next fight.", 10, 0, 1000, 1, "orens", 0),
+            "The same for a rare monster.", "The next fight.", 5, 0, 1000, 1, "orens", 0),
         new(FightGoldRareMax, "Rewards", "Orens from a rare monster, at most",
-            "The same for a rare monster.", "The next fight.", 15, 0, 1000, 1, "orens", 0),
+            "The same for a rare monster.", "The next fight.", 10, 0, 1000, 1, "orens", 0),
         new(FightGoldLegendaryMin, "Rewards", "Orens from a legendary monster, at least",
-            "The same for a legendary monster.", "The next fight.", 20, 0, 5000, 1, "orens", 0),
+            "The same for a legendary monster.", "The next fight.", 15, 0, 5000, 1, "orens", 0),
         new(FightGoldLegendaryMax, "Rewards", "Orens from a legendary monster, at most",
-            "The same for a legendary monster.", "The next fight.", 25, 0, 5000, 1, "orens", 0),
+            "The same for a legendary monster.", "The next fight.", 20, 0, 5000, 1, "orens", 0),
         new(FightGoldPerTier, "Rewards", "Orens for each harder tier",
             "How much more a monster pays for each difficulty tier above the first (its skulls in the bestiary, 1 to 3): 25 " +
             "pays a tier-3 monster 50 % more.", "The next fight.", 25, 0, 200, 5, "%"),
         new(PackEveryWins, "Rewards", "A herbalist's pack every",
             "Every this many won fights bring a herbalist's pack (when the bag has room). 0 brings none." + Unknown,
-            "The next won fight.", 5, 0, 100, 1, "won fights"),
+            "The next won fight.", 7, 0, 100, 1, "won fights"),
         new(NestMinLevel, "Nemeta", "Nemeta from level",
             "The level from which nemeta can be fought; below it the game shows them closed. At most 10, the original game's.",
             StaticApply, 10, 1, 10, 1, "level"),
@@ -195,8 +196,14 @@ public sealed class WorldTuning
             "How many nemeton clears a day pay its gold (the nemeton window shows the count). More clears still pay " +
             "experience, and their monsters' orens.",
             StaticApply, 3, 1, 20, 1, "clears"),
+        new(NestsVaried, "Nemeta", "Every monster can stand in a nemeton",
+            "1 builds a nemeton's three monsters from the whole bestiary, by the line-ups on the Rewards page (their weights and what " +
+            "each pays), and the shop sells every bait, with a rare and a legendary bait once a week each. 0 keeps the classes this " +
+            "project started with (necrophages, ogroids, specters, draconids) and five baits.",
+            "Nemeta you open from now on; the shop's baits at the next server and game start.", 1, 0, 1, 1, Switch, 0),
         new(NestGold, "Nemeta", "Gold for clearing a nest",
-            "The orens a cleared nest pays, for the first clears of a day (Nemeta per day).",
+            "The orens a cleared nest pays, for the first clears of a day (Nemeta per day). A line-up pays its share of this (Rewards " +
+            "page). The quest nemeta (Will O' The Wisp, the mushroom hunt) keep the original quests' own 50.",
             "The next nest you open.", 100, 0, 1000, 10, "orens", WorldNests.BountyGold),
         new(NestExpPercent, "Nemeta", "Experience from nests",
             "How much experience a nest gives (its monsters, and 250 for clearing it), as a share of the original amount.",
@@ -242,6 +249,9 @@ public sealed class WorldTuning
             "1 lets a player give back every learned skill for the points it cost (the starting skills stay): in the skill " +
             "tree, open a fully learned skill and tap its button twice. 0 keeps the original game's skills for good.",
             GameApply, 1, 0, 1, 1, Switch, 0),
+        new(ResetCost, "Skills", "Reset skills: cost",
+            "The orens giving back your skills costs. The button asks for them before the reset, and says so if you are short. " +
+            "Nothing is charged when no skill is learned.", "At once; the button's words at the next game start.", 250, 0, 100000, 10, "orens", 0),
         SkillSetting(ExtraPotionChance, "Elixir Master: a second potion",
             "The chance that a potion brewed with Elixir Master comes out twice.", 10, 100, "%"),
         new(SquallRemains, "Skills", "Squall: elemental remains",
@@ -270,7 +280,7 @@ public sealed class WorldTuning
         new(QuenAbsorb, "Skills", "Quen: share of a blow it absorbs",
             "How much of the blow that breaks the Quen shield it takes. The game starts the shield at nothing and the Quen skill " +
             "carries the share (ImproveQuenAbsorb), so without it Quen let every blow through. 100 blocks the blow; the community " +
-            "remembers the original game's 70.", StaticApply, 100, 0, 100, 5, "%", 70),
+            "remembers the original game's 70.", StaticApply, 50, 0, 100, 5, "%", 70),
         new(BrewTimePercent, "Alchemy", "Brewing time",
             "How long brewing takes, as a share of each recipe's own time (faster stations still halve it): 50 brews twice as fast.",
             StaticApply, 100, 10, 200, 5, "%"),
@@ -315,10 +325,14 @@ public sealed class WorldTuning
         new(BlacksmithDamage, "Combat", "The blacksmith's sharpening",
             "How much more melee damage a sword the blacksmith sharpened deals, for the hour it lasts (the effects panel: " +
             "Increased damage). The game sends the hour; the amount was the original servers'." + Unknown,
-            StaticApply, 10, 0, 100, 5, "%"),
+            StaticApply, 15, 0, 100, 5, "%", 10),
         new(TrinketBuffs, "Trinkets", "Trinket bonuses",
             "1 gives each trinket a bonus (more herbs, experience, attack against a family, bag slots…), shown in its description; " +
             "0 keeps trinkets as keepsakes only.", "At once; the descriptions at the next game start.", 1, 0, 1, 1, Switch, 0),
+        new(FamilyTrinketExp, "Trinkets", "Family trinkets: experience",
+            "The extra experience against their family from the trinkets of one monster family (Lizard Slayer, Broken Sword, Disturbed " +
+            "the Water, Fear No More, Mushroom Leshen). Their attack bonus stays at 20 %.",
+            "At once; the descriptions at the next game start.", 15, 0, 100, 5, "%"),
         new(ShopScrolls, "Shop", "Summoning scrolls in the shop",
             "1 sells the summoning scrolls (by family and rarity) for orens.", StaticApply, 1, 0, 1, 1, Switch, 0),
         new(ShopWeatherItems, "Shop", "Weather items in the shop",
@@ -329,7 +343,7 @@ public sealed class WorldTuning
             "when a purchase costs more than the wallet holds.", StaticApply, 0, 0, 1, 1, Switch, 1),
         new(ShopDailyDiscount, "Shop", "Daily deals discount",
             "How much cheaper the shop's three daily deals (potions, oils and bombs) are. The prices themselves are on the " +
-            "Rewards page.", StaticApply, 40, 0, 90, 5, "%", 25),
+            "Rewards page.", StaticApply, 30, 0, 90, 5, "%", 25),
     };
 
     /// <summary>The running server's settings, for code that has no access to the service (the herb rules are static). Revival

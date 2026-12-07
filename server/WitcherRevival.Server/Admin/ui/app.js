@@ -3692,17 +3692,29 @@
     }
     $("rewards-pack-draws").value = tables.packDraws;
     $("rewards-pack").replaceChildren(...tables.packPool.map(packRow));
+    const nests = $("rewards-nests");
+    nests.replaceChildren();
+    for (const n of d.catalog.nests) {
+      const r = (tables.nests || {})[n.slug] || { weight: 0, goldPercent: 100, expPercent: 100, remains: 0, items: [] }, row = el("tr");
+      row.dataset.slug = n.slug;
+      row.dataset.label = n.label;
+      row.append(el("td", n.label), el("td", n.monsters));
+      cells(row, numberInput(r.weight, 0, 10000, "weight"), numberInput(r.goldPercent, 0, 1000, "goldPercent"),
+        numberInput(r.expPercent, 0, 1000, "expPercent"), numberInput(r.remains || 0, 0, 100, "remains"), itemsInput(r.items, "items"));
+      nests.append(row);
+    }
     const shop = $("rewards-shop");
     shop.replaceChildren();
     for (const b of d.catalog.shop) {
       const row = el("tr"), contents = b.items.map((i) => (i.amount > 1 ? i.slug + " x" + i.amount : i.slug)).join(", ");
       row.dataset.bundle = b.id;
-      row.append(el("td", b.oneTime ? L.join(contents, L.m(" (once)")) : contents), el("td", b.tab + " · " + b.group),
+      row.append(el("td", b.weekly ? L.join(contents, L.m(" (once a week)")) : b.oneTime ? L.join(contents, L.m(" (once)")) : contents),
+        el("td", b.tab + " · " + b.group),
         el("td", String(b.vanilla)));
       cells(row, numberInput(tables.prices[b.id] ?? b.vanilla, 1, 100000, "price"));
       shop.append(row);
     }
-    for (const body of [quests, $("rewards-pool"), levels, $("rewards-pack"), shop]) labelCells(body);
+    for (const body of [quests, $("rewards-pool"), levels, $("rewards-pack"), nests, shop]) labelCells(body);
     $("rewards-content").hidden = true;
     $("rewards-form").hidden = false;
   }
@@ -3723,7 +3735,7 @@
     return row;
   }
   function collectRewards() {
-    const quests = {}, levels = {}, dailyPool = [], packPool = [], prices = {};
+    const quests = {}, levels = {}, dailyPool = [], packPool = [], prices = {}, nests = {};
     const field = (row, name) => row.querySelector(`[data-field="${name}"]`).value;
     for (const row of $("rewards-quests").querySelectorAll("tr")) {
       const quest = { exp: Number(field(row, "exp")), gold: Number(field(row, "gold")), slots: Number(field(row, "slots")),
@@ -3740,9 +3752,13 @@
       const [item] = parseItems(field(row, "item"), L.m("Pack item"));
       if (item) packPool.push({ kind: item.kind, id: item.id, weight: Number(field(row, "weight")), min: Number(field(row, "min")), max: Number(field(row, "max")) });
     }
+    for (const row of $("rewards-nests").querySelectorAll("tr"))
+      nests[row.dataset.slug] = { weight: Number(field(row, "weight")), goldPercent: Number(field(row, "goldPercent")),
+        expPercent: Number(field(row, "expPercent")), remains: Number(field(row, "remains")),
+        items: parseItems(field(row, "items"), row.dataset.label) };
     for (const row of $("rewards-shop").querySelectorAll("tr")) prices[row.dataset.bundle] = Number(field(row, "price"));
     return { quests, dailyItems: Number($("rewards-daily-count").value), dailyPool, levels,
-      packDraws: Number($("rewards-pack-draws").value), packPool, prices };
+      packDraws: Number($("rewards-pack-draws").value), packPool, prices, nests };
   }
   $("rewards-pool-add").addEventListener("click", () => {
     $("rewards-pool").append(poolRow({ kind: "potions", id: 205, weight: 1, minLevel: 1 }));

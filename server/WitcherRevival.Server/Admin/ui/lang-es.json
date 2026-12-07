@@ -722,7 +722,7 @@
   "Rzadkość potworów": "Rareza de los monstruos",
   "Stan serwera i katalog": "Estado del servidor y catálogo",
   "Ustawienia świata": "Ajustes del mundo",
-  "W rotacji dziennej ustaw wagi i wymagane poziomy; zmiany dotyczą kolejnych losowań. Zasada stempli działa przy następnym sprawdzeniu serii. Nowy katalog definicji jest przygotowywany do osobnego zastosowania w oknie serwisowym, a nie od razu uruchamiany.": "Define pesos y niveles requeridos en la rotación diaria; los cambios afectan a futuros sorteos. La regla de sellos se aplica en la próxima comprobación de la racha. Un nuevo catálogo de definiciones se prepara para una ventana de mantenimiento aparte; no se activa inmediatamente.",
+  "W rotacji dziennej ustaw wagi i wymagane poziomy; zmiany dotyczą kolejnych losowań. Zasada stempli działa przy następnym sprawdzeniu serii. Nowy katalog definicji zaczyna działać przy następnym starcie serwera i gry.": "Define pesos y niveles requeridos en la rotación diaria; los cambios afectan a futuros sorteos. La regla de sellos se aplica en la próxima comprobación de la racha. Un nuevo catálogo de definiciones entra en vigor al siguiente inicio del servidor y del juego.",
   "W ustawieniach świata zmień wagi kategorii, mnożnik gatunku lub limit potworów na komórkę. Mnożnik 0 wyłącza gatunek; 1 przywraca zwykłą częstotliwość.": "En los ajustes del mundo, cambia los pesos de categorías, el multiplicador de una especie o el límite de monstruos por celda. El multiplicador 0 desactiva una especie; 1 restaura su frecuencia habitual.",
   "Wersje robocze, konflikt i odzyskiwanie": "Borradores, conflictos y recuperación",
   "Wróć do poprzedniego widoku": "Volver a la vista anterior",

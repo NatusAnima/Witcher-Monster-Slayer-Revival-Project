@@ -722,7 +722,7 @@
   "Rzadkość potworów": "Redkost pošasti",
   "Stan serwera i katalog": "Stanje strežnika in katalog",
   "Ustawienia świata": "Nastavitve sveta",
-  "W rotacji dziennej ustaw wagi i wymagane poziomy; zmiany dotyczą kolejnych losowań. Zasada stempli działa przy następnym sprawdzeniu serii. Nowy katalog definicji jest przygotowywany do osobnego zastosowania w oknie serwisowym, a nie od razu uruchamiany.": "V dnevni rotaciji nastavite uteži in zahtevane ravni; spremembe veljajo za naslednja žrebanja. Pravilo žigov deluje ob naslednjem preverjanju niza. Nov katalog definicij se pripravi za ločeno vzdrževalno okno in se ne vključi takoj.",
+  "W rotacji dziennej ustaw wagi i wymagane poziomy; zmiany dotyczą kolejnych losowań. Zasada stempli działa przy następnym sprawdzeniu serii. Nowy katalog definicji zaczyna działać przy następnym starcie serwera i gry.": "V dnevni rotaciji nastavite uteži in zahtevane ravni; spremembe veljajo za naslednja žrebanja. Pravilo žigov deluje ob naslednjem preverjanju niza. Nov katalog definicij začne veljati ob naslednjem zagonu strežnika in igre.",
   "W ustawieniach świata zmień wagi kategorii, mnożnik gatunku lub limit potworów na komórkę. Mnożnik 0 wyłącza gatunek; 1 przywraca zwykłą częstotliwość.": "V nastavitvah sveta spremenite uteži kategorij, množilnik vrste ali omejitev pošasti na celico. Množilnik 0 izklopi vrsto; 1 obnovi običajno pogostost.",
   "Wersje robocze, konflikt i odzyskiwanie": "Osnutki, spori in obnovitev",
   "Wróć do poprzedniego widoku": "Nazaj na prejšnji pogled",

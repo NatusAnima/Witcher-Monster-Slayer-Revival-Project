@@ -11,7 +11,7 @@ namespace WitcherRevival.Server.Net;
 /// </summary>
 public sealed record RewardTables(Dictionary<string, RewardTables.Quest> Quests, int DailyItems, RewardTables.PoolItem[] DailyPool,
     Dictionary<int, RewardTables.Level> Levels, Dictionary<int, int>? Prices = null, int PackDraws = 0,
-    RewardTables.PackItem[]? PackPool = null)
+    RewardTables.PackItem[]? PackPool = null, Dictionary<string, RewardTables.NestReward>? Nests = null)
 {
     public sealed record Item(string Kind, int Id, int Amount);
 
@@ -28,6 +28,11 @@ public sealed record RewardTables(Dictionary<string, RewardTables.Quest> Quests,
     public sealed record PackItem(string Kind, int Id, int Weight, int Min, int Max);
 
     public sealed record Level(int Gold, Item[] Items);
+
+    /// <summary>A nemeton line-up's row (WorldNests.Templates, Tuning nests.varied): how often a nemeton has it, its share of
+    /// the bounty (Tuning nests.gold) and of the clearing experience (nests.expPercent), the remains of its boss's family and
+    /// the items a clear adds.</summary>
+    public sealed record NestReward(int Weight, int GoldPercent, int ExpPercent, int Remains = 0, Item[]? Items = null);
 
     /// <summary>The page's rows: endings that share a reward are edited together.</summary>
     public sealed record Group(string Quest, string Label, string[] Keys);
@@ -108,7 +113,7 @@ public sealed record RewardTables(Dictionary<string, RewardTables.Quest> Quests,
         // The game's own description of the herbalist's pack: "random quantities of herbs or roots".
         PackItem[] pack = [new(ItemKinds.Ingredients, Economy.Herba, 1, 3, 6), new(ItemKinds.Ingredients, Economy.Radix, 1, 2, 4)];
         return new RewardTables(quests, 0, RevivalPool, VanillaLevels(),
-            Economy.Bundles.Where(b => b.InAppPrice is null).ToDictionary(b => b.Id, b => b.GoldPrice), 1, pack);
+            Economy.Bundles.Where(b => b.InAppPrice is null).ToDictionary(b => b.Id, b => b.GoldPrice), 1, pack, RevivalNests());
     }
 
     private static Item[] ItemsOf(Dictionary<string, Dictionary<int, int>>? items) =>
@@ -146,8 +151,20 @@ public sealed record RewardTables(Dictionary<string, RewardTables.Quest> Quests,
         Set(new(1500, 250, Same("s01mq03_armor.armor")), "s01mq03_armor.armor");
         Set(new(3000, 500, [I(ItemKinds.SummoningScrolls, SummonScrolls.Legendary)]),
             Groups.Single(g => g.Quest == "Intruder").Keys);
-        return new RewardTables(q, 1, RevivalPool, RevivalLevels(), RevivalPrices(), 3, RevivalPack());
+        return new RewardTables(q, 1, RevivalPool, RevivalLevels(), RevivalPrices(), 2, RevivalPack(), RevivalNests());
     }
+
+    // Line-ups (2026-11-05 maintainer review): the harder the line-up the more it pays. A bait that forces one is a money sink,
+    // so it still counts against the day's bonuses. The original game has no line-ups (nests.varied off), so Vanilla's table
+    // only fills the page.
+    private static Dictionary<string, NestReward> RevivalNests() => new()
+    {
+        [WorldNests.Pack] = new(30, 60, 60, 0, []),
+        [WorldNests.Hunter] = new(35, 100, 100, 0, []),
+        [WorldNests.Rivals] = new(15, 125, 120, 0, []),
+        [WorldNests.Twin] = new(15, 175, 160, 2, []),
+        [WorldNests.Den] = new(5, 300, 240, 0, [I(ItemKinds.SummoningScrolls, SummonScrolls.Basic)]),
+    };
 
     // Packs (2026-10-23 maintainer review): roots most often, the crafting bottleneck (a herb bush gives one 1 time in 3),
     // then herbs and powdered tissue, and the remains of a family now and then (about 1 pack in 4).
@@ -158,30 +175,34 @@ public sealed record RewardTables(Dictionary<string, RewardTables.Quest> Quests,
         .. Economy.Ingredients.Where(i => i.Family is not null).Select(i => new PackItem(ItemKinds.Ingredients, i.Id, 1, 1, 2)),
     ];
 
-    // Shop prices (2026-10-23): Revival income is about twice the original, so consumables cost a half to two thirds
-    // (a fight kit is about a day of dailies), gear three quarters, bags half; the chests a quarter below their parts.
+    // Shop prices (2026-10-23; raised a little 2026-11-05 after the 0.4.0 feedback): Revival income is about twice the original,
+    // so consumables cost about three quarters, gear a bit less than the original, bags half; the chests a quarter below their
+    // parts. The two weekly baits are this project's own money sink.
     private static Dictionary<int, int> RevivalPrices() => Economy.Bundles.Where(b => b.InAppPrice is null).ToDictionary(b => b.Id,
         b => b.Id switch
         {
-            Economy.LittleSomething => 90, Economy.ForProfessionals => 280, Economy.ScrollsAndBombs => 400, Economy.SetOfBait => 550,
+            Economy.LittleSomething => 105, Economy.ForProfessionals => 330, Economy.ScrollsAndBombs => 450, Economy.SetOfBait => 640,
+            1000 + WorldNests.RareBait => 500, 1000 + WorldNests.LegendaryBait => 1500,
             _ => (int)(Math.Round(b.GoldPrice * RevivalShare(b.Items[0].Type) / 5, MidpointRounding.AwayFromZero) * 5),
         });
 
     private static double RevivalShare(int itemType) => itemType switch
     {
-        Economy.TypePotion or Economy.TypeSensesPotion => 2 / 3.0,
-        Economy.TypeBomb or Economy.TypeBag => 0.5,
-        Economy.TypeLure or Economy.TypeArmor or Economy.TypeSword => 0.75,
+        Economy.TypePotion or Economy.TypeSensesPotion => 0.75,
+        Economy.TypeBomb => 0.6,
+        Economy.TypeBag => 0.5,
+        Economy.TypeLure or Economy.TypeArmor or Economy.TypeSword => 0.85,
         SummonScrolls.ItemType or Consumables.ItemType => 0.8,
-        _ => 0.6,   // oils, ingredients, stations
+        _ => 0.7,   // oils, ingredients, stations
     };
 
-    /// <summary>The tables with what a preset saved before 0.4.0 lacks (prices, packs) taken from Revival.</summary>
+    /// <summary>The tables with what a preset saved before 0.4.0 or 0.5.0 lacks (prices, packs, line-ups) taken from Revival.</summary>
     public RewardTables Complete() => this with
     {
         Prices = Prices ?? Revival.Prices,
         PackDraws = PackPool is null ? Revival.PackDraws : PackDraws,
         PackPool = PackPool ?? Revival.PackPool,
+        Nests = Nests ?? Revival.Nests,
     };
 
     // The daily pool: shares potions/oils/bombs 50, summoning scrolls 20, boosters 20, nest baits 10 (nemeta open at 10).
@@ -246,7 +267,7 @@ public sealed record RewardTables(Dictionary<string, RewardTables.Quest> Quests,
                 if (item is null || !KnownItem(item.Kind, item.Id) || item.Amount is < 1 or > 1000)
                     throw new InvalidDataException($"{where}: {item?.Kind} {item?.Id} is not an item the game knows, or its amount is not 1-1000.");
         }
-        if (t.Quests is null || t.DailyPool is null || t.Levels is null || t.Prices is null || t.PackPool is null)
+        if (t.Quests is null || t.DailyPool is null || t.Levels is null || t.Prices is null || t.PackPool is null || t.Nests is null)
             throw new InvalidDataException("The reward tables are incomplete.");
         foreach (var (key, quest) in t.Quests)
         {
@@ -282,6 +303,14 @@ public sealed record RewardTables(Dictionary<string, RewardTables.Quest> Quests,
                 row.Min < 1 || row.Max < row.Min || row.Max > 100)
                 throw new InvalidDataException($"Pack: {row?.Kind} {row?.Id} is unknown, or its weight (0-10000) or amounts (1-100, " +
                     "the least first) are wrong.");
+        foreach (var (slug, row) in t.Nests)
+        {
+            if (WorldNests.Templates.All(template => template.Slug != slug) || row is null)
+                throw new InvalidDataException($"Unknown nemeton line-up {slug}.");
+            if (row.Weight is < 0 or > 10_000 || row.GoldPercent is < 0 or > 1000 || row.ExpPercent is < 0 or > 1000 || row.Remains is < 0 or > 100)
+                throw new InvalidDataException($"Nemeton {slug}: weight 0-10000, orens and experience 0-1000 %, remains 0-100.");
+            Items(row.Items ?? [], $"Nemeton {slug}");
+        }
         foreach (var (bundle, price) in t.Prices)
             if (Economy.BundleById(bundle) is not { InAppPrice: null } || price is < 1 or > 100_000)
                 throw new InvalidDataException($"Shop: bundle {bundle} is not sold for orens, or its price is not 1-100000.");

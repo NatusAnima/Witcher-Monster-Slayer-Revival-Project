@@ -1080,6 +1080,127 @@ report zips and screenshots under `reports/` and `img/`). Issues found and what 
     OnInitialize), which `Economy.Brewers` now has; likely fixed, to check in the game.
   - Weather not matching the real weather (jacciesz 2026-10-26): Open-Meteo's data.
 
+## 0.5.0, first batch (2026-11-04): bug fixes from the 0.4.0 feedback
+Full report, bug numbers and the 0.5.0 proposal: `local/release/notes-0.4.0/feedback-and-bugs.md` (git-ignored). Report zips and
+screenshots are in `reports/`. The hook changed, so this release needs "Update the game" (0.5.0).
+- **B1, monsters stop respawning until a restart:** GetMonsterInstances (87) refused more than 256 places. A refused request gets no
+  answer and the game resends it for ever (71 times in one log). Real requests are 290-365 places since `places.perCell` went to 32. The
+  cap is now 8192. Test: `test_a_long_session_is_answered_for_more_places_than_a_map_load_holds` (times out on the old cap).
+- **B2, a lasting potion or oil taken again counted twice:** `CombatPreparationNode.HandleCombatPreparationCompleted` (0x17E9DFC) reads
+  `GetActiveEffects` before the server hears of the preparation, so the server's push came too late. `hook.js` stage "lasting effects"
+  removes what is being taken from `PlayerModifiersModule.Modifiers` first (any lasting oil if an oil is taken). **Not run on a device.**
+  The modifier list itself cannot stack (`AddNewModifier` removes the same id, method 91 replaces the list), so this explains double, and
+  not the "more every time" that was reported: check with batkus. Not covered: a third potion replacing one at capacity (one fight only),
+  and a refused preparation leaves the list short until the next method 91.
+- **B3, Manticore did nothing for lasting potions:** `Player.PrepareEffects` (0x18B77C8) sets the factor `PotionEffectModifier + 1` on
+  `FightEquipment.Potions` only. `LastingEffects` now has improved rows (20000 + the potion's id, doubled power), sent while such armor is
+  worn; saved progress keeps the 10000 id. Equipping armor pushes method 91. Swapping armor in the same preparation is one fight late.
+  Test: `test_lasting_potions_are_improved_while_manticore_armor_is_worn`. A first drink gets the game's own factor, so it was never broken.
+- **B11, dashboard events never reached phones:** the dashboard only staged them, and `apply_staged_tasks.py` is Unix-only and called by
+  nothing. `AdminServer.ApplyStagedCatalogue` runs at the server's start, before `TaskCatalog`: the newest staged catalogue is applied, older
+  ones are refused (their base files changed), `trinkets.json` stays, and a backup and receipt are written. Test:
+  `test_a_staged_catalogue_is_applied_at_the_next_server_start`. The dashboard's help text is changed in all languages.
+- **Reports:** login now logs `Story state: facts ... outputs ...`, since the zip has no saved profile. B6 (Lothar/Thorstein) needs it.
+- **Looked at, no change:** B8 (orens only after a restart): the reports show method 3 pushed after every fight and `OnPlayerInfoResponse`
+  calls `SetGold`, so it needs a re-test on the device. B10 (nemeton gone): `MapClearance` hides it near a quest marker on purpose, and the
+  reporter's preferred location is the other candidate. B5 (quest nemeta at 50): stays, explain it in the patch notes.
+- **Still open:** B6, B7 and B9 need data from the players.
+- **Tests on this PC:** 350 run; the 20 failures are the same as before this batch. Among them `test_reconstructed_world_monsters_spawn...`
+  still expects 54 monsters from before 0.4.0's density (57 now), so that test no longer reaches its later checks. Not touched.
+
+## 0.5.0, second batch (2026-11-05): the agreed balance and the nemeta rework
+The numbers and why: `local/release/notes-0.4.0/feedback-and-bugs.md`. Everything is Revival's; Vanilla keeps the original.
+- **Balance:** `rewards.packEveryWins` 7 and `PackDraws` 2; orens from monsters 1-3 / 5-10 / 15-20; shop shares (potions 0.75, bombs 0.6,
+  oils, ingredients and stations 0.7, gear and bait 0.85; bags and scrolls as they were); `shop.dailyDiscount` 30; `map.interactionRange`
+  80; `skills.quenAbsorb` 50; `combat.blacksmithDamage` 15. Chests 105 / 330 / 450 / 640: the plan's 100 / 315 / 450 / 625 came out too far
+  below a quarter off at the new prices.
+- **Late levels:** `Reconstruction.RevivalSteps`: unchanged to level 15, then a share more each level (level 20 at 222,100, level 30 at
+  788,700, level 40 at 2,000,100, was 780,000; the maintainer asked for steeper than the plan's 1.2 M). `PlayerState.Curve` 3; a save with no
+  curve is on the old table and moves at boot, keeping its level and the progress into it (`ConvertExp` takes table ids). Curve 2 is the 1.2 M
+  table of the 21:31 test build, kept only so that save keeps its level. New profiles start on the current table (`StartState`).
+- **Family trinkets:** new Tuning `trinkets.familyExp` 15; their attack stays at 20 (`TrinketBuffs.ExpOr`, `GameTexts.FamilyExp` has {2}).
+- **Skill reset:** new Tuning `skills.resetCost` 250 (Vanilla has no reset). The button reads "250 orens?", and "Too few orens" when refused
+  (`hook.js`, `REVIVAL/RESET_SKILLS_POOR`). Nothing is charged when no skill is learned.
+- **Nemeta rework** (Tuning `nests.varied`, Vanilla 0: the four classes as before):
+  - `WorldNests.Templates`: pack, hunter, rivals, twin, den. `Lineup` draws from all 139 bestiary species, three monsters, boss last (the
+    graph has three fights). The level gate applies; no den before legendaries suit the level. Lines up per cell and epoch as before.
+  - **Rewards page, "Nemeton line-ups"** (`RewardTables.Nests`): weight, % of `nests.gold`, % of the clearing experience, remains of the
+    boss's family, items. A preset saved before 0.5.0 gets Revival's (`Complete`).
+  - **Baits:** the shop sells all ten family baits with `nests.varied` on (`Economy.Offered`; the Set of bait chest keeps its five). Family
+    baits draw pack, hunter or twin of their family; the basic bait anything but the den, of another family.
+  - **New baits** 512 `lure_rare` (500, twin) and 513 `lure_legendary` (1500, den), once a week each, no level gate. `Bundle.Weekly`:
+    to the game one-time rows, listed as bought for the rest of the week (`PlayerState.WeeklyBundles`, `Economy.WeekOf`, Monday UTC). They
+    return at the first game start of the next week. Names are the server's texts in nine languages. Icons are borrowed in `hook.js`
+    stage "bait icons" (`lure_basic`, `lure_cursed`): the game's address is `"icon_" + item+0x48`, set after `Lure.Init`.
+  - `boostedExp` now goes by the monsters fought, not the nest's own boss. `DifficultyOf` falls back to the bestiary.
+- **Reports:** `GetLocationsByCell` logs common/rare/legendary counts and the line-ups; `EncounterNest` logs the line-up and monsters.
+- **Known, for the maintainer:** average clearing pay rises with the rework (about 1,350 to 1,450 XP a clear against 1,100, since rares and
+  legendaries pay more than the old all-common classes), partly against the "levelling too fast" feedback. Lower the % rows if it shows.
+- **Patch notes must say:** the quest nemeta (Will O' The Wisp, the mushroom hunt) stay at the original quests' 50 orens and 250 XP, so the
+  Tuning page does not apply to them. And that the two weekly baits need a device check: shop row gone after buying, back next week, icons.
+- **Tests:** `test_rebalance`: `test_any_monster_can_stand_in_a_nemeton_by_line_up`, `test_baits_bring_line_ups_...`,
+  `test_the_vanilla_shop_keeps_its_five_baits`, `test_a_skill_reset_costs_orens`, `test_the_late_levels_cost_more_...`.
+  `test_nemeta_fights_bonus_limit_and_baits` runs with `nests.varied` 0, so it still covers the classes.
+
+## 0.5.0: PR #4 (MasterpiecePL), nemeta keep their spots, and the dashboard can place them
+`nest-v3` draws a spot from the cell's candidates, so the same map, settings and code give the same spot, but "Distance beside
+paths", "Distance from streets", a scheduled placement policy, a map rebuild or new placement rules moved them (0.3.0 to 0.4.0
+moved about four in five on a synthetic town). Now:
+- **Saved:** `PlayableLocations.nest_place` keeps each cell's first answer in `world/nemeton-spots.json` (`--nemeton-spots`, written
+  only by the placement service, atomically), "no nemeton" too. A cell with no map or no candidates stays undecided. The first run
+  after an update saves the spots that code draws, so nothing moves on the way in. Only an exclusion area of the active placement
+  policy moves a saved spot. Deleting the file draws them all again.
+- **Placed by hand:** `world/nemeton-pins.json` (`--nemeton-pins`; `GET`/`PUT /api/nemeton-pins`, checked by the service's
+  `/admin/nemeton-pins/validate`, with receipt and backup; dashboard: Map and spawns, "Nemetons on the map"). A pin stands at its
+  exact coordinates, also on ground a place could not use and outside the map areas; one pin per cell; it beats the cell's saved
+  spot, which comes back when unpinned; a removed cell has none. It applies at once (the game server shares a cell's answer for
+  10 s), keeps the day's instance id, so a clear made today still counts. An undecided neighbour within `NEST_SPACING_M` gives way
+  while the pin stands; decided ones stay.
+- **The blacksmith, and only him:** `PlayerService.BlacksmithDiscovered` marks him (`StoryPlaces["discovered-s01hq03_lothar"]`) when the
+  player's known position comes within `GiverHideDistance` (350 m) of his place, and he stays from then on; before that he follows
+  the player as any giver does, or he could not be found. His forge, farewell and the new smith stand on his place (`PlaceOf`).
+  The same panel moves him (`POST /api/profiles/{id}/blacksmith`, per profile, receipt and restorable backup, a new place id;
+  the service's `/admin/point` gives the cell and biomes). The game's own Relocate still works once his quest has started.
+- **Not changed:** all other quest places and givers; givers that look like nests (`s01hq02_nemeton`, `s01hq04_nemeton`) still follow the
+  player until started; `MapClearance` still hides a nemeton within 30 m of a quest marker, a pinned one too.
+- **Device check:** a pin shows in the game, and how soon: `PoiModule.LoadCells` asks only for cache misses, so a running game may
+  keep a loaded cell until it restarts.
+- `test_placement_policy`'s golden hash has failed since 0.4.0 (the off-path draw changed it, the hash was not updated); this work
+  leaves the draw byte-identical (same failing hash `80d97030`).
+
+## 0.5.0, third batch (2026-12-07): the pull requests, and the Discord and form reports
+The maintainer was away 11-05 to 12-07. Triage of every report: `local/release/notes-0.5.0/triage.md` (causes, status, the form's
+5 new answers, drafted GitHub and Discord replies). Device checklist: `test-checklist.md` beside it.
+- **Merged locally** (`--no-ff`, the contributors' commits kept; **not pushed**: pushing `main` marks them merged and closes #5/#6/#9):
+  - **#7** (ilkecan): Gadget 17.27.0 (`tools/patch/patch_apk.py`, `tools/requirements.txt`); `frida-java-bridge` pinned to `5c578e7`
+    in `tools/client116/package.json` (Android 17 fix, before 7.1.0's object-array crash). After a pull, reinstall
+    `tools/client116/node_modules`. The local pip `frida` stays 17.15.3 (C: is full); bundling works with it.
+  - **#8** (ilkecan): `NATIVE_FIXES` "fake store" (0x18A5ABC): `TransactionModuleInstaller.BindStore` always binds the game's fake
+    store, so no Google account no longer hangs at 79 %. Oren packs are paid only under `shop.orenPacks`.
+  - **#10** (ilkecan): stage "frame rate" (`RVA.current_resolution` 0x26d0dd0): the game reads the display's highest refresh rate.
+  - **#4** (MasterpiecePL): the section above. Plus one line in `build.gradle.kts`: a release build without
+    `local/keys/companion.properties` warns that it is signed with the debug key.
+- **D1, level-up shown but not kept** (Discord, 0.4.0): no cause found (not the tables, not stale static data, not a lost sync:
+  `PlayerData.OnLevelUp` 0x1A09568 always re-asks GetPlayerInfo). server.log now writes `Api push LevelUp level=… exp=… expLevel=…`
+  and `PlayerInfo exp=… level=…` (with the boot cap). A guard capping pushed levels at `LevelForExp(Exp)` was considered and not
+  added until a report shows the mismatch.
+- **D5, a second, empty Stone Golem in the bestiary's Common tab:** the bestiary lists every monsters row by rarity, including the
+  three story-only rows (17 actor, 28 quest golem, 29 hermit: Common shows 67, not 64). `Reconstruction.AllKills` counts row 28's
+  kills as row 27's (the world Stone Golem), so the card goes back to Unknown after a game restart.
+  `test_quest_golem_kills_count_as_the_stone_golem`.
+- **Investigated, no code change** (triage.md has each): inventory waiting (the server answered everything in the zip), Lothar
+  gone after sparing (the data serves him; needs a 0.5.0 report), the Pride journal badge (the game's own unread marker, on the
+  phone), the mushrooms (that player had the 256-place bug), Cursebreaker (fixed in 0.4.0), legendaries and werewolves (the
+  habitat rules as written: options for the maintainer, including the dashboard's existing per-species weights).
+- **Not in 0.5.0, though told on Discord:** a single health bar across a nemeton's three fights.
+- **Tests (Windows):** full server suite 359: 20 fail, the known set (16 Windows-only errors: `fcntl`, `/proc/net/tcp`, the admin
+  transport; file modes; the failed-save case; the two Final Exam tests). PR #4's `test_playable_locations` (32, `local/venv`)
+  and `test_placement_admin` pass. `tools/client116`: `test_hook_sources test_patch_client test_assemble` pass; the hook bundles
+  with the pinned bridge.
+- **Build:** runtime rebuilt (Gadget 17.27.0, the hook with "fake store", "frame rate", "lasting effects" and "bait icons"),
+  `local/release/witcher-monster-slayer-companion-app-0.5.0-arm64-v8a.apk` (12-07 17:47, release key, `apksigner verify` ok, the same
+  certificate). The 11-05 build is kept as `…-0.5.0-first-arm64-v8a.apk`. **Installed on the Xiaomi 12-07 18:38** (`adb install -r`, data kept).
+
 ## Current State (2026-10-05)
 **The client:**
 - The phone runs our built client: `local/client/witcher116.apk`, made by `tools/client116/build_client.py` from the clean Play export (`~/witcher_1.1.116_300085`) and the extracted packs (`~/witcher_1.1.116_packs`).
@@ -1139,29 +1260,3 @@ report zips and screenshots under `reports/` and `img/`). Issues found and what 
   - Il2CppDumper v6.7.46 is in `local/tools/Il2CppDumper/`. A 1.1.116 dump is in `local/il2cpp116/out/` (`dump.cs`, `script.json`; inputs in `local/il2cpp116/in/`: `libil2cpp.so` from the config split and `assets/bin/Data/Managed/Metadata/global-metadata.dat` from `base.apk`; the dumper's final "press any key" throws when stdin is redirected, the output is complete by then). `capstone` (pip) disassembles arm64 on Windows: file offset = RVA for the code, `script.json` `ScriptMethod` names the targets.
   - The `tools/dump/` and Ghidra helpers still describe 1.0.43.
 - **Addresses:** IL2CPP export offsets for this library (`libil2cpp.so`, sha256 `c8a5556b…`) are in `hook.js` (`RVA`). Native fixes go in `NATIVE_FIXES` and are applied only over their exact original bytes.
-
-## Nemeta keep their spots, and the dashboard can place them
-`nest-v3` draws a spot from the cell's candidates, so the same map, settings and code give the same spot, but "Distance beside
-paths", "Distance from streets", a scheduled placement policy, a map rebuild or new placement rules moved them (0.3.0 to 0.4.0
-moved about four in five on a synthetic town). Now:
-- **Saved:** `PlayableLocations.nest_place` keeps each cell's first answer in `world/nemeton-spots.json` (`--nemeton-spots`, written
-  only by the placement service, atomically), "no nemeton" too. A cell with no map or no candidates stays undecided. The first run
-  after an update saves the spots that code draws, so nothing moves on the way in. Only an exclusion area of the active placement
-  policy moves a saved spot. Deleting the file draws them all again.
-- **Placed by hand:** `world/nemeton-pins.json` (`--nemeton-pins`; `GET`/`PUT /api/nemeton-pins`, checked by the service's
-  `/admin/nemeton-pins/validate`, with receipt and backup; dashboard: Map and spawns, "Nemetons on the map"). A pin stands at its
-  exact coordinates, also on ground a place could not use and outside the map areas; one pin per cell; it beats the cell's saved
-  spot, which comes back when unpinned; a removed cell has none. It applies at once (the game server shares a cell's answer for
-  10 s), keeps the day's instance id, so a clear made today still counts. An undecided neighbour within `NEST_SPACING_M` gives way
-  while the pin stands; decided ones stay.
-- **The blacksmith, and only him:** `PlayerService.BlacksmithDiscovered` marks him (`StoryPlaces["discovered-s01hq03_lothar"]`) when the
-  player's known position comes within `GiverHideDistance` (350 m) of his place, and he stays from then on; before that he follows
-  the player as any giver does, or he could not be found. His forge, farewell and the new smith stand on his place (`PlaceOf`).
-  The same panel moves him (`POST /api/profiles/{id}/blacksmith`, per profile, receipt and restorable backup, a new place id;
-  the service's `/admin/point` gives the cell and biomes). The game's own Relocate still works once his quest has started.
-- **Not changed:** all other quest places and givers; givers that look like nests (`s01hq02_nemeton`, `s01hq04_nemeton`) still follow the
-  player until started; `MapClearance` still hides a nemeton within 30 m of a quest marker, a pinned one too.
-- **Device check:** a pin shows in the game, and how soon: `PoiModule.LoadCells` asks only for cache misses, so a running game may
-  keep a loaded cell until it restarts.
-- `test_placement_policy`'s golden hash has failed since 0.4.0 (the off-path draw changed it, the hash was not updated); this work
-  leaves the draw byte-identical (same failing hash `80d97030`).

@@ -28,7 +28,7 @@ class AlchemyTests(base.PrototypeTests):
         player['Skills'] = list(STARTING if skills is None else skills)
         player['SkillPoints'] = 100
         player['Gold'] = 1000
-        player['Exp'] = 780000
+        player['Exp'] = 2000100
         player['Items'] = {'ingredients': {str(i): 50 for i in range(101, 114)},
                            'potions': {'201': 5, '202': 5, '205': 5}, 'oils': {'301': 5}, 'bombs': {'401': 5}}
         player['OneTimeBundles'] = [95, 96, 97, 98, 99]   # every bag: 1000 slots, so the stock above fits
