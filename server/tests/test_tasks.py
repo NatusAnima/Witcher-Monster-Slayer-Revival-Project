@@ -350,9 +350,10 @@ class TaskTests(base.PrototypeTests):
         contracts = {row['id'] for row in data['contracts']}
         self.assertTrue(all(row['contract_id'] in contracts for row in data['daily_quests']+data['achievements']))
         self.assertEqual(len([d for d in data['daily_quests'] if d['daily_quest_type_id'] == 1]), 42)
-        self.assertEqual(len([d for d in data['daily_quests'] if d['daily_quest_type_id'] == 2]), 3)
+        timed = sum(len(e['tasks']) for e in json.loads((self.directory/'tasks'/'timed.json').read_text())['events'])
+        self.assertEqual(len([d for d in data['daily_quests'] if d['daily_quest_type_id'] == 2]), timed)
         self.assertEqual(len(data['achievements']), 25)
-        self.assertEqual(len(contracts), 70)
+        self.assertEqual(len(contracts), 67 + timed)
         combat = [row for row in data['contracts'] if row['contract_type_id'] == 11]
         self.assertTrue(combat)
         # Native map/nest progress skips its sword filter only for -1. Zero means steel,
@@ -374,9 +375,22 @@ class TaskTests(base.PrototypeTests):
             base.Server(root, 'invalid-tasks', {'Tasks__Directory': str(path.parent)})
         self.assertFalse((root/'profiles').exists())
 
+    def test_the_supplied_weekly_hunts_run_back_to_back_through_2027(self):
+        source = next(p for p in (base.ROOT/'WitcherRevival.Server/tasks', base.ROOT/'app/tasks') if p.exists())
+        weeks = [e for e in json.loads((source/'timed.json').read_text())['events'] if e['name'].startswith('weekly_hunt_')]
+        # Monday 14 December 2026 to Sunday 2 January 2028, UTC; the full-moon weeks hunt the cursed ones (werewolves)
+        self.assertEqual((len(weeks), weeks[0]['start'], weeks[-1]['end']), (55, 1797206400, 1830470399))
+        self.assertTrue(all(b['start'] == a['end'] + 1 for a, b in zip(weeks, weeks[1:])))
+        moon = [e for e in weeks if e['name'].endswith('_full_moon')]
+        self.assertEqual((len(moon), {e['tasks'][0]['slug'] for e in moon}), (13, {'out_of_their_misery'}))
+        server, c = self.task_server(at=weeks[1]['start'] + 1)
+        r = Reader(base.decode_batch(c.rpc(115))[122])
+        self.assertEqual((r.byte(), r.integer(), r.integer()), (1, 0, weeks[1]['id']))
+        self.assertEqual({r.integer(): r.ints() for _ in range(r.integer())}, {t['id']: [0] * (t['target'] if t['type'] == 1 else 1) for t in weeks[1]['tasks']})
+
     def test_tasks_supplied_timed_event_reward_chain_restart_and_expiry(self):
         source = next(p for p in (base.ROOT/'WitcherRevival.Server/tasks', base.ROOT/'app/tasks') if p.exists())
-        event, = json.loads((source/'timed.json').read_text())['events']
+        event = json.loads((source/'timed.json').read_text())['events'][0]
         now = event['start']+1
         server, c = self.task_server(at=now)
         batch = base.decode_batch(c.rpc(115)); r = Reader(batch[122])

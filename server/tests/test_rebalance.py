@@ -496,6 +496,35 @@ class RebalanceTests(TaskTests):
         self.assertEqual(self.player_info(c)['gold'], 50)
         self.assertEqual(set(Reader(base.decode_batch(c.rpc(115))[63]).ints()) - starting, {38, 4})
 
+    def test_levels_go_to_99_and_experience_saved_past_40_counts_once(self):
+        server, c = self.reconstructed()
+        self.saved_profile(c)
+        rows = self.static(server)['level_ups']
+        thresholds = {r['id']: r['exp_threshold'] for r in rows}
+        points = {r['id']: r['skill_points'] for r in rows}
+        # Past 40 each level costs 1 % more than the one before (Tuning xp.maxLevel 99)
+        expected = 2000100
+        for n in range(1, 60):
+            expected += round(157100 * 1.01 ** n / 100) * 100
+        self.assertEqual((len(rows), thresholds[41], thresholds[99]), (99, 2000100 + 158700, expected))
+        self.assertEqual([points[level] for level in (2, 40, 41, 44, 45, 95, 99)], [5, 5, 0, 0, 1, 1, 0])
+        self.assertEqual(sum(points[level] for level in range(41, 100)), 11)
+        server.stop()
+        # A save capped at 40 with experience past level 46 gets level 45's point at the next start, once
+        self.edit('test-fresh', lambda p: (p.update(Exp=thresholds[46] + 10, LevelAnnounced=40, LevelShown=40, SkillPoints=7),
+                                           p.pop('PointsLevel', None)))
+        for _ in range(2):
+            server = self.start('test-fresh', self.RECONSTRUCTED)
+            c = self.client(server)
+            skills = Reader(base.decode_batch(c.rpc(115))[63]); skills.ints()
+            self.assertEqual(skills.integer(), 8)
+            self.saved_profile(c)
+            self.assertEqual(json.loads(self.profile_file('test-fresh').read_text())['Player']['PointsLevel'], 46)
+            server.stop()
+        # Vanilla keeps the original 40 levels
+        server = self.start('test-fresh', dict(self.RECONSTRUCTED, **self.world('vanilla')))
+        self.assertEqual(len(self.static(server)['level_ups']), 40)
+
     def test_the_late_levels_cost_more_and_keep_each_players_level(self):
         server, c = self.reconstructed()
         self.saved_profile(c)

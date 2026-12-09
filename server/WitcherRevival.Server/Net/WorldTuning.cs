@@ -35,15 +35,15 @@ public sealed class WorldTuning
         Boost = "spawns.boost", StrongBoost = "spawns.strongBoost", RainRoaming = "spawns.rainRoaming", LevelGate = "spawns.levelGate",
         OneSkullLevel = "spawns.oneSkullLevel", TwoSkullsLevel = "spawns.twoSkullsLevel",
         ThreeSkullsLevel = "spawns.threeSkullsLevel", QuenAbsorb = "skills.quenAbsorb",
-        ExpByRarity = "xp.baseByRarity", VanillaCurve = "xp.vanillaCurve", QuestSoftCap = "quests.softCap",
+        ExpByRarity = "xp.baseByRarity", VanillaCurve = "xp.vanillaCurve", LevelCap = "xp.maxLevel", QuestSoftCap = "quests.softCap",
         QuestWalkingCap = "quests.walkingCap",
         QuestHardCap = "quests.hardCap", TrinketBuffs = "trinkets.buffs", ShopScrolls = "shop.scrolls",
-        ShopWeatherItems = "shop.weatherItems", ShopOrenPacks = "shop.orenPacks", OpenPacks = "inventory.openPacks",
-        SelfFriend = "friends.self", ShopDailyDiscount = "shop.dailyDiscount", DeflectsAsParries = "xp.deflectsAsParries",
+        ShopWeatherItems = "shop.weatherItems", ShopBoostScrolls = "shop.boostScrolls", ShopOrenPacks = "shop.orenPacks",
+        OpenPacks = "inventory.openPacks", SelfFriend = "friends.self", ShopDailyDiscount = "shop.dailyDiscount", DeflectsAsParries = "xp.deflectsAsParries",
         OilsMultiply = "combat.oilsMultiply", CollectingDistance = "quests.collectingDistance",
         CollectingUntracked = "quests.collectingUntracked", IntruderAllEndings = "quests.intruderAllEndings",
         NestMinLevel = "nests.minLevel", NestsPerDay = "nests.perDay", ParryExp = "xp.perfectParry", AttackExp = "xp.perfectAttack",
-        FirstKillExp = "xp.firstKill", OilExp = "xp.properOil", SkillPointsPerLevel = "skills.pointsPerLevel",
+        FirstKillExp = "xp.firstKill", OilExp = "xp.properOil", SkillPointsPerLevel = "skills.pointsPerLevel", SkillPointsPast40 = "skills.pointsPast40",
         TierSkillPoints = "bestiary.tierSkillPoints", BrewTimePercent = "alchemy.brewTimePercent", PackEveryWins = "rewards.packEveryWins",
         ExtraPotionChance = "skills.extraPotionChance", SquallRemains = "skills.squallRemains", ResolveFloor = "skills.resolveFloor",
         AttackAdrenaline = "skills.attackAdrenaline", EventAdrenaline = "skills.eventAdrenaline",
@@ -155,6 +155,12 @@ public sealed class WorldTuning
             "45,000, level 20 at 222,100, level 30 at 788,700, level 40 at about 2,000,000). Your level stays as it is when you switch; only the experience " +
             "to the next level changes.",
             StaticApply, 0, 0, 1, 1, Switch, 1),
+        new(LevelCap, "Experience", "Highest level",
+            "The highest level a player can reach (the original game stopped at 40; the game shows two digits, so 99 at most). " +
+            "Past 40 each level costs 1 % more experience than the one before, pays no orens, and every fifth level gives a " +
+            "summoning scroll and the skill points of Skill points every fifth level past 40. Experience earned past the old " +
+            "cap counts, and those levels' skill points come at the next game start.",
+            StaticApply, 99, 40, 99, 1, "level", 40),
         new(DeflectsAsParries, "Experience", "Deflected blows count as perfect parries",
             "1 pays the perfect-parry experience for blows deflected with Hit Reflection: once it is learnt, the game counts every " +
             "perfect parry as a deflect, so it never paid for one. The hook also counts each deflect as a parry, so the parry " +
@@ -196,7 +202,7 @@ public sealed class WorldTuning
         new(FightGoldLegendaryMax, "Rewards", "Orens from a legendary monster, at most",
             "The same for a legendary monster.", "The next fight.", 20, 0, 5000, 1, "orens", 0),
         new(FightGoldPerTier, "Rewards", "Orens for each harder tier",
-            "How much more a monster pays for each difficulty tier above the first (its skulls in the bestiary, 1 to 3): 25 " +
+            "How much more a monster pays for each difficulty tier above the first (the species' difficulty in the bestiary, 1 to 3, not its skulls): 25 " +
             "pays a tier-3 monster 50 % more.", "The next fight.", 25, 0, 200, 5, "%"),
         new(PackEveryWins, "Rewards", "A herbalist's pack every",
             "Every this many won fights bring a herbalist's pack (when the bag has room). 0 brings none." + Unknown,
@@ -257,6 +263,9 @@ public sealed class WorldTuning
             "The skill points each bestiary tier gives when its reward is claimed.", StaticApply, 1, 0, 10, 1, "points"),
         new(SkillPointsPerLevel, "Skills", "Skill points per level",
             "The skill points each new level gives. Levels already reached keep what they gave.", StaticApply, 5, 0, 20, 1, "points"),
+        new(SkillPointsPast40, "Skills", "Skill points every fifth level past 40",
+            "The skill points levels 45, 50 and so on up to 95 give (other levels past 40 give none). Levels already reached " +
+            "keep what they gave.", StaticApply, 1, 0, 5, 1, "points"),
         new(SkillsReset, "Skills", "Reset skills in the skill tree",
             "1 lets a player give back every learned skill for the points it cost (the starting skills stay): in the skill " +
             "tree, open a fully learned skill and tap its button twice. 0 keeps the original game's skills for good.",
@@ -352,6 +361,10 @@ public sealed class WorldTuning
             "1 sells the summoning scrolls (by family and rarity) for orens.", StaticApply, 1, 0, 1, 1, Switch, 0),
         new(ShopWeatherItems, "Shop", "Weather items in the shop",
             "1 sells the weather items (rain, fog, clear skies for an hour) for orens. Items already owned can always be used.",
+            StaticApply, 1, 0, 1, 1, Switch, 0),
+        new(ShopBoostScrolls, "Shop", "Experience and Ingredients Scrolls in the shop",
+            "1 sells the Experience Scroll (+100 % experience) and the Ingredients Scroll (+50 % ingredients), 30 minutes each, " +
+            "for orens (the Rewards page has their prices). The original game only gave them as rewards.",
             StaticApply, 1, 0, 1, 1, Switch, 0),
         new(ShopOrenPacks, "Shop", "Gold coin packs in the shop",
             "1 keeps the original game's packs of orens (bought for real money there, free here). The game never offers them " +

@@ -140,7 +140,11 @@ public sealed partial class PlayerService(ILogger<PlayerService> log, IConfigura
         // again after ClientSettings.RetryIntervalSeconds). Frame, envelope and write errors still end the session.
         var achievementsBefore = profiles.Snapshot().Player?.Tasks?.Achievements.Keys.ToHashSet() ?? [];
         int? expBefore = profiles.Snapshot().Player?.Exp;
-        if (req.Method == M_GetInitialPlayerData) ConvertExpCurve();
+        if (req.Method == M_GetInitialPlayerData)
+        {
+            ConvertExpCurve();
+            SettleSkillPoints();
+        }
         byte[] methodPayload;
         Admin.MapObservation.Snapshot? observedMap = null;
         try
@@ -431,6 +435,23 @@ public sealed partial class PlayerService(ILogger<PlayerService> log, IConfigura
         log.LogInformation("  Experience moved to the {Curve} level table: {Before} -> {After} (level {Level})",
             curve == Reconstruction.OriginalCurve ? "original" : "Revival", current.Exp, profiles.Snapshot().Player!.Exp,
             Reconstruction.LevelForExp(profiles.Snapshot().Player!.Exp));
+    }
+
+    /// <summary>Levels reached without new experience (a higher Tuning xp.maxLevel lets experience saved past the old cap
+    /// count) give their skill points at boot, once; older files count as paid up to their level within the original cap.
+    /// Their windows and rewards follow as for any level (LevelsToAnnounce).</summary>
+    private void SettleSkillPoints()
+    {
+        if (profiles.Snapshot().Player is not { } current) return;
+        int level = Reconstruction.LevelForExp(current.Exp);
+        int paid = current.PointsLevel ?? Math.Min(level, Reconstruction.OriginalMaxLevel);
+        if (level <= paid) return;
+        int points = Reconstruction.SkillPointsBetween(paid, level);
+        profiles.UpdatePlayer(new Dictionary<int, int>(), null, player => player with
+        {
+            SkillPoints = player.SkillPoints + points, PointsLevel = level,
+        });
+        log.LogInformation("  Levels {From}-{To} reached with saved experience: +{Points} skill points", paid + 1, level, points);
     }
 
     // LevelUpResponse list order (Factory.Deserialize 0x1E78330), by the item kinds this server keeps.
@@ -1243,6 +1264,10 @@ public sealed partial class PlayerService(ILogger<PlayerService> log, IConfigura
                     rarityExp + firstExp + attackExp + oilExp + parryExp + clearingExp + boostedExp, gold);
             }, taskActionFactory: () => success ? new TaskEngine.Action(53, details) : null);
         if (extraItems) lock (pushGate) pendingPushes.Add(M_GetInventory);
+        for (int fight = 0; fight < 3; fight++)   // the fights a lost nest never reached send no details
+            if (details[fight].Length > 0)
+                LogFight("EndNestCombat", nest is not null && fight < nest.Monsters.Length ? nest.Monsters[fight] : null, win,
+                    index => index < details[fight].Length ? details[fight][index] : 0);
         var after = profiles.Snapshot().Player;
         log.LogInformation("  EndNestCombat win={Win} known={Known} result={Result} gold={Gold} exp={Exp} (monsters {Monsters}, new {First}, " +
             "perfect hits {Attack}, oil {Oil}, parries {Parry}, clearing {Clearing}, bonus {Boosted}; nests at {Nests}%, fights at {Fights}%) " +
@@ -1905,6 +1930,20 @@ public sealed partial class PlayerService(ILogger<PlayerService> log, IConfigura
         return CombatEndPayload("CombatEndSummonedMonster", end, monster is null ? null : (monster.MonsterId, monster.Difficulty));
     }
 
+    /// <summary>The fight log, for reports and balance: one line per fight with the client's CombatDetails (Details[0-12]:
+    /// duration, finishers, parries, deflects, Aard, Igni, Quen, strong and fast hits, -, proper oil, perfect parries,
+    /// bombs), the monster's tier, HP and hit, and the effects running.</summary>
+    private void LogFight(string label, int? monsterId, bool won, Func<int, int> detail)
+    {
+        var tier = monsterId is { } id ? Reconstruction.TierOf(id) : null;
+        var effects = LiveModifiers(profiles.Snapshot().Player, DateTimeOffset.UtcNow.ToUnixTimeSeconds()).Select(m => m.Id);
+        log.LogInformation("  Fight {Label} monster={Monster} tier={Tier} hp={Hp} hit={Hit} won={Won} duration={Duration} strong={Strong} " +
+            "fast={Fast} finishers={Finishers} parries={Parries} perfectParries={PerfectParries} deflects={Deflects} aard={Aard} " +
+            "igni={Igni} quen={Quen} bombs={Bombs} properOil={Oil} effects=[{Effects}]", label, monsterId, tier?.Id, tier?.Hp,
+            tier?.Hit, won, detail(0), detail(7), detail(8), detail(1), detail(2), detail(11), detail(3), detail(4), detail(5),
+            detail(6), detail(12), detail(10), string.Join(",", effects));
+    }
+
     private readonly record struct CombatEndRequest(bool Win, bool Surrendered, int[] Details)
     {
         public bool Won => Win && !Surrendered;
@@ -2086,6 +2125,7 @@ public sealed partial class PlayerService(ILogger<PlayerService> log, IConfigura
                     return added || player.Fight is not null || TasksEnabled || trollFacts is not null ? player with { Fight = null } : null;
                 },
                 new TaskEngine.Action(label == "CombatEnd" ? 8 : 114, [end.Details]));
+        LogFight(label, monster?.MonsterId, end.Won, end.Detail);
         var saved = profiles.Snapshot().Player;
         log.LogInformation("  {Label} win={Win} surrendered={Surrendered} monster={Monster} exp={Exp} (base {Base}, perfect hits {Combo}, " +
             "oil {Oil}, parries {Parry}, new monster {First}, bonus {Bonus}% = {Boosted}; fights at {Percent}%) total={Total} level={Level} " +

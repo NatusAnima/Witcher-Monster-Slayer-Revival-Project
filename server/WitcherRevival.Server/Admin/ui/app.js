@@ -1390,7 +1390,7 @@
       const input = el("input"); Object.assign(input, { type: "number", min, max, step: 1, value }); return input;
     };
     const row = (...parts) => { const r = el("div", null, "debug-row"); r.append(...parts); box.append(r); };
-    const gold = number(d.summary.gold ?? 0, 0, 100000000), level = number(d.summary.level || 1, 1, 40),
+    const gold = number(d.summary.gold ?? 0, 0, 100000000), level = number(d.summary.level || 1, 1, 99),
       points = number(d.summary.skillPoints ?? 0, 0, 100000);
     row(gold, button(L.m("Set orens"), () => debugAction(p, { action: "gold", value: Number(gold.value) })));
     row(level, button(L.m("Set level"), () => debugAction(p, { action: "level", value: Number(level.value) })));

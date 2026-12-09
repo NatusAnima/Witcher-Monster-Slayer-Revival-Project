@@ -22,6 +22,7 @@ import java.util.Date
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
+import org.json.JSONObject
 
 /** Runs the game server on this phone while the player plays; the game's hook connects to it on loopback. */
 class ServerService : Service() {
@@ -139,6 +140,7 @@ class ServerService : Service() {
             // trinkets only ever gain rows (the server refuses a changed or missing one) and the dashboard never edits
             // them, so each update's new trinkets replace the copy too
             File(rt, "defaults/tasks/trinkets.json").copyTo(File(state, "tasks/trinkets.json"), overwrite = true)
+            runCatching { addEvents(File(rt, "defaults/tasks/timed.json"), File(state, "tasks/timed.json"), File(state, "admin/data/staged")) }
             val world = File(state, "world").apply { mkdirs() }
             File(world, "world.json").takeUnless { it.exists() }
                 ?.writeText("{\n  \"schemaVersion\": 1,\n  \"monsterSlotsPerCell\": 18\n}\n")
@@ -179,6 +181,28 @@ class ServerService : Service() {
     }
 
     /** Starts the tile and placement services on every map area; false if there is none yet. */
+    /** Each update's weekly hunts join the working events: those not ended whose IDs are new and whose weeks are free (the
+     *  owner's own events come first, and the game shows one at a time). Waits while the dashboard has a catalogue staged,
+     *  which the server refuses once the task files change. tools/restart.py does the same. */
+    private fun addEvents(shipped: File, working: File, staged: File) {
+        if (staged.listFiles()?.any { it.isDirectory } == true) return
+        val doc = JSONObject(working.readText())
+        val events = doc.getJSONArray("events")
+        val have = (0 until events.length()).map { events.getJSONObject(it) }.toMutableList()
+        fun taskIds(e: JSONObject) = e.getJSONArray("tasks").let { t -> (0 until t.length()).map { t.getJSONObject(it).getInt("id") } }
+        val tasks = have.flatMap(::taskIds).toMutableSet()
+        val now = System.currentTimeMillis() / 1000
+        val offered = JSONObject(shipped.readText()).getJSONArray("events")
+        var added = 0
+        for (e in (0 until offered.length()).map { offered.getJSONObject(it) }) {
+            val start = e.getLong("start"); val end = e.getLong("end")
+            if (end < now || taskIds(e).any { it in tasks } ||
+                have.any { it.getInt("id") == e.getInt("id") || it.getLong("start") <= end && start <= it.getLong("end") }) continue
+            events.put(e); have += e; tasks += taskIds(e); added++
+        }
+        if (added > 0) working.writeText(doc.toString(2))
+    }
+
     private fun startMap(rt: File, world: File): Boolean {
         val indexes = Maps.all(this).flatMap { listOf("--index", "$it") }.ifEmpty { return false }
         val maps = File(rt, "maps/map-road-fixture-01")

@@ -31,7 +31,8 @@ namespace WitcherRevival.Server.Net;
 ///   - DAWN, DUSK, D_AND_D, FOG, FULL_MOON ("increased activity"): weight × Tuning spawns.boost (3) while they hold;
 ///     NOON, MIDNIGHT, RAIN ("significantly increased activity"): × spawns.strongBoost (6). Boosts multiply.
 /// The sun and moon are those over the cell at the monster's mid-life; rain and fog come from WorldWeather.
-/// New generations draw rarity first with authored category weights 88/18/3, independently of pool size.
+/// New generations draw rarity first with the WorldBalance weights (900/90/5 unless the World page saved others),
+/// independently of pool size.
 /// Species within that category have equal base weight, with the above environmental boosts. In four of six
 /// shares, common draws prefer eligible zero-skull species; rare/legendary draws use the full eligible category.
 /// With Tuning spawns.levelGate the species above the player's level (<see cref="MinPlayerLevel"/>) leave the pools,

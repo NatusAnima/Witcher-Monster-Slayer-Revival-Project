@@ -162,11 +162,14 @@ class TuningApiTests(unittest.TestCase):
     def test_shop_prices_and_packs_live_in_the_preset(self):
         page = self.request('rewards')[1]
         revival, vanilla = page['rewards'], page['vanilla']
-        bundles = (1201, 1205, 1301, 1302, 1401, 1402, 1501, 1103, 129, 2202, 3006, 4016, 95, 99, 5003, 6003, 64, 65, 66, 67)
+        bundles = (1201, 1205, 1301, 1302, 1401, 1402, 1501, 1103, 129, 2202, 3006, 4016, 95, 99, 5003, 6003, 64, 65, 66, 67,
+                   6001, 6002)
         self.assertEqual([vanilla['prices'][str(b)] for b in bundles],
-                         [30, 60, 75, 150, 150, 300, 200, 50, 80, 300, 12000, 12000, 500, 4000, 150, 250, 160, 490, 675, 750])
+                         [30, 60, 75, 150, 150, 300, 200, 50, 80, 300, 12000, 12000, 500, 4000, 150, 250, 160, 490, 675, 750,
+                          1500, 750])
         self.assertEqual([revival['prices'][str(b)] for b in bundles],
-                         [25, 45, 55, 105, 90, 180, 170, 35, 55, 210, 10200, 10200, 250, 2000, 120, 200, 105, 330, 450, 640])
+                         [25, 45, 55, 105, 90, 180, 170, 35, 55, 210, 10200, 10200, 250, 2000, 120, 200, 105, 330, 450, 640,
+                          1200, 600])
         self.assertNotIn('77', revival['prices'])                                 # oren packs: real money, never orens
         shop = {b['id']: b for b in page['catalog']['shop']}
         self.assertEqual([(i['slug'], i['amount']) for i in shop[67]['items']],

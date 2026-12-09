@@ -72,12 +72,12 @@ public sealed partial class PlayerService
                 break;
             case "level":
                 int level = Within(r.Value, 1, Reconstruction.MaxLevel, "Level");
-                // Five skill points per level up or down; no LevelUp push or level rewards for levels set here. The level
+                // The levels' skill points up or down; no LevelUp push or level rewards for levels set here. The level
                 // counts as shown, so the next level reached in play gets its window (and a lowered one is not skipped).
                 change = p => p with
                 {
-                    Exp = Reconstruction.ExpThreshold(level), LevelAnnounced = level, LevelShown = level,
-                    SkillPoints = Math.Max(0, p.SkillPoints + (level - Reconstruction.LevelForExp(p.Exp)) * Reconstruction.SkillPointsPerLevel),
+                    Exp = Reconstruction.ExpThreshold(level), LevelAnnounced = level, LevelShown = level, PointsLevel = level,
+                    SkillPoints = Math.Max(0, p.SkillPoints + Reconstruction.SkillPointsBetween(Reconstruction.LevelForExp(p.Exp), level)),
                 };
                 (pushes, effect) = ([M_GetPlayerInfo, 63], $"Level set to {level}, with skill points to match.");
                 break;

@@ -165,7 +165,7 @@ public sealed class TaskCatalog : IDisposable
     {
         if (c.Daily.SchemaVersion != 1 || c.Hunt.SchemaVersion != 1 || c.Timed.SchemaVersion != 1 || c.Trinkets.SchemaVersion != 1 ||
             c.Daily.Tasks is null || c.Timed.Events is null || c.Trinkets.Trinkets is null ||
-            c.Daily.Tasks.Length is < 3 or > 256 || c.Timed.Events.Length > 64 || c.Trinkets.Trinkets.Length > 128 ||
+            c.Daily.Tasks.Length is < 3 or > 256 || c.Timed.Events.Length > 512 || c.Trinkets.Trinkets.Length > 128 ||
             c.Hunt.Size is < 1 or > 31 || c.Hunt.RewardId < 1 || c.Hunt.Reward is not { Type: 16, Item: 2, Amount: 1 })
             throw new InvalidDataException("Invalid task schema or collection bounds.");
         foreach (var e in c.Timed.Events)
@@ -187,7 +187,7 @@ public sealed class TaskCatalog : IDisposable
         {
             if (d is null || d.Id is < 10000 or > 1000000 || d.Slug is null || !Regex.IsMatch(d.Slug, "^[a-z0-9_]{1,96}$") ||
                 d.Type is not (1 or 2 or 3 or 4 or 6 or 7 or 8 or 9 or 10 or 11 or 12 or 13) ||
-                d.Target < 1 || d.Target > (d.Type == 3 ? 2000000 : 10000) || d.Gold is < 0 or > 100000 || d.MinLevel is < 1 or > 40 ||
+                d.Target < 1 || d.Target > (d.Type == 3 ? 2000000 : 10000) || d.Gold is < 0 or > 100000 || d.MinLevel is < 1 or > Reconstruction.HighestLevel ||
                 d.Weight is < 0 or > 10000 || d.Fights is < 0 or > 128 || d.Evidence is not ("Client" or "Community" or "Authored") ||
                 d.WindowSeconds is < 0 or > 86400 || d.WindowSeconds > 0 && (d.Type != 1 || d.Target < 2))
                 throw new InvalidDataException("Invalid task definition.");

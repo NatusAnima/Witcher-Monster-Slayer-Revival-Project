@@ -22,9 +22,9 @@ public static class Consumables
     public static readonly IReadOnlyList<Consumable> All = new Consumable[]
     {
         // Wiki (The Witcher Monster Slayer scrolls): "increases experience gain by 100% … lasts for 30 minutes".
-        new(ExperienceScroll, "xp_booster", 9, "consumable_exp_booster", 65, 100, 1800, null, null),
+        new(ExperienceScroll, "xp_booster", 9, "consumable_exp_booster", 65, 100, 1800, null, 1500),
         // The client's text: "increases the number of alchemy ingredients acquired from monsters and plants by #0%".
-        new(IngredientsScroll, "gathering_booster", 11, "consumable_gathering_booster", 71, 50, 1800, null, null),
+        new(IngredientsScroll, "gathering_booster", 11, "consumable_gathering_booster", 71, 50, 1800, null, 750),
         new(Rain, "interaction_booster", 12, "consumable_weather_rain", null, 0, 3600, 3, 250),
         new(Fog, "consumable_perfume", 22, "consumable_weather_fog", null, 0, 3600, 5, 250),
         new(Clear, "consumable_ringshaped_cracknel", 17, "consumable_weather_clear", null, 0, 3600, 6, 250),

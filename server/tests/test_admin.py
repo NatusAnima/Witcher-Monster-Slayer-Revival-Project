@@ -51,6 +51,9 @@ class AdminTests(unittest.TestCase):
             source = ROOT / 'WitcherRevival.Server' / name
             if not source.exists(): source = Path(__file__).parent / name
             shutil.copytree(source, destination)
+        # Only the LAB event: the shipped weekly hunts cover the current week, where tests compose their own events.
+        timed = json.loads((self.tasks / 'timed.json').read_text())
+        (self.tasks / 'timed.json').write_text(json.dumps(dict(timed, events=timed['events'][:1])))
         self.admin = self.directory / 'admin'
         self.options = {
             'Admin__Port': str(self.port), 'Admin__Origin': self.origin,

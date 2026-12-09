@@ -36,7 +36,8 @@ public sealed class LocalProfileStore : IDisposable
     /// in progress (so its end still pays after a server restart); LevelShown is the last level whose LevelUp window
     /// reached the game (a lost one is sent again after the next boot); Curve is the experience table Exp was earned
     /// under (Reconstruction.ConvertExp); WeeklyBundles the week each weekly offer was last bought in (Economy.WeekOf); Placed the
-    /// monsters and herbs the dashboard put on the map (PlayerDebug.Place). Older files have none of them.</summary>
+    /// monsters and herbs the dashboard put on the map (PlayerDebug.Place); PackKills the kill total the herbalist's packs were paid up to (SocialPolicy.AwardCombatPack); PointsLevel the level the
+    /// skill points were paid up to (Reconstruction.WithExp, PlayerService.SettleSkillPoints). Older files have none of them.</summary>
     public sealed record PlayerState(int Exp, int Gold, int SkillPoints, List<int> Skills,
         Dictionary<string, Dictionary<int, int>> Items, List<string> Granted, string? Name = null, byte Gender = 0,
         Dictionary<int, int>? Kills = null, List<SummonedMonsters.Group>? Summons = null,
@@ -48,7 +49,8 @@ public sealed class LocalProfileStore : IDisposable
         EquipmentState? Equipment = null, Dictionary<long, TransactionRecord>? Transactions = null,
         TaskEngine.State? Tasks = null, AuraUsage? Aura = null, DistanceState? Distance = null, bool? Debug = null,
         int? Head = null, FightState? Fight = null, int? LevelShown = null, int? Curve = null,
-        Dictionary<int, long>? WeeklyBundles = null, List<PlacedThing>? Placed = null);
+        Dictionary<int, long>? WeeklyBundles = null, List<PlacedThing>? Placed = null, long? PackKills = null,
+        int? PointsLevel = null);
 
     /// <summary>A monster or herb the dashboard placed (Kind "monster" or "herb"; What its monster id or herb type) at its own
     /// place, from At until beaten, picked or Until (Unix seconds).</summary>

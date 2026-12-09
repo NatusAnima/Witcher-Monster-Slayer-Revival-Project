@@ -1,7 +1,7 @@
 namespace WitcherRevival.Server.Net;
 
 /// <summary>
-/// Potions and oils that last (Tuning combat.lastingMinutes, Revival 60; 0, the original, keeps them to one fight). A potion or
+/// Potions and oils that last (Tuning combat.lastingMinutes, Revival 30; 0, the original, keeps them to one fight). A potion or
 /// oil spent on a fight (UseOilPotions 89, PrepareToCombat 10) also becomes a player modifier with that item's own effects,
 /// which the game applies to every fight while it lasts (PlayerModifiersModule.GetActiveEffects 0x18BF4A8) and the map's
 /// effects panel shows with the time left. As many potions as the potion slots (Economy.PotionCapacity), a new one replacing

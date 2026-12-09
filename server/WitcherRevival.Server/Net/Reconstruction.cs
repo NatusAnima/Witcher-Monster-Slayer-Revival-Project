@@ -16,15 +16,35 @@ public static class Reconstruction
     // 1000…5000 (+500) to level 10, 6000…10000 to 15, 12000…20000 to 20, 25000…45000 to 25, 55000…95000 to 30, then
     // 120k 145k 170k 195k 220k and 270k 345k 445k 570k 700k (level 40 at 3,877,000 in all). Community (DualShockers,
     // 20 Jul 2021): "usually around five" skill points per level-up. The client derives the level from these rows.
-    public const int MaxLevel = 40;              // Authored cap; community skill gates reach level 35.
+    public const int OriginalMaxLevel = 40;      // The original cap; community skill gates reach level 35.
+    public const int HighestLevel = 99;          // The game shows the level with two digits.
+
+    /// <summary>The cap this process uses (Tuning xp.maxLevel, read at start): the client's cap is the number of level_ups
+    /// rows (CharacterProgression.GetLevel 0x17BE078, IsMaxLevel 0x17BE0E0), so the rows follow it.</summary>
+    public static int MaxLevel => Math.Clamp((int)WorldTuning.Started[WorldTuning.LevelCap], OriginalMaxLevel, HighestLevel);
+
     public static int SkillPointsPerLevel => (int)WorldTuning.Started[WorldTuning.SkillPointsPerLevel]; // 5, Tuning
 
-    private static readonly int[] VanillaSteps =
+    /// <summary>The skill points reaching [level] gives: skills.pointsPerLevel up to 40, past it skills.pointsPast40 every
+    /// fifth level and none otherwise.</summary>
+    public static int SkillPointsAt(int level) => level <= 1 ? 0 : level <= OriginalMaxLevel ? SkillPointsPerLevel
+        : level % 5 == 0 ? (int)WorldTuning.Started[WorldTuning.SkillPointsPast40] : 0;
+
+    /// <summary>The skill points the levels after [from] up to [to] give; negative going down.</summary>
+    public static int SkillPointsBetween(int from, int to) =>
+        from <= to ? Enumerable.Range(from + 1, to - from).Sum(SkillPointsAt) : -SkillPointsBetween(to, from);
+
+    private static readonly int[] VanillaSteps = PastForty(
     [
         1000, 1500, 2000, 2500, 3000, 3500, 4000, 4500, 5000, 6000, 7000, 8000, 9000, 10000, 12000, 14000, 16000, 18000,
         20000, 25000, 30000, 35000, 40000, 45000, 55000, 65000, 75000, 85000, 95000, 120000, 145000, 170000, 195000,
         220000, 270000, 345000, 445000, 570000, 700000,
-    ];
+    ]);
+
+    // Authored: past the original cap each level costs 1 % more than the one before (this project's table reaches level 99
+    // at about 14.7 million; the original's continues from its 700,000 the same way).
+    private static int[] PastForty(int[] steps) => [.. steps, .. Enumerable.Range(1, HighestLevel - OriginalMaxLevel)
+        .Select(n => (int)Math.Round(steps[^1] * Math.Pow(1.01, n) / 100) * 100)];
 
     /// <summary>Whether this process uses the original table (Tuning xp.vanillaCurve, read when the world loads).</summary>
     public static bool VanillaCurve { get; set; }
@@ -36,8 +56,8 @@ public static class Reconstruction
     public static int CurveNow => VanillaCurve ? OriginalCurve : RevivalCurve;
 
     // Each level's cost: the plain 1000 × level, and from level [from] on [share] more per level past it.
-    private static int[] Steps(int from, double share) => Enumerable.Range(1, MaxLevel - 1).Select(level => level < from ? 1000 * level
-        : (int)Math.Round(10 * level * (1 + share * (level - from + 1))) * 100).ToArray();
+    private static int[] Steps(int from, double share) => PastForty(Enumerable.Range(1, OriginalMaxLevel - 1).Select(level => level < from
+        ? 1000 * level : (int)Math.Round(10 * level * (1 + share * (level - from + 1))) * 100).ToArray());
 
     private static readonly int[] RevivalSteps = Steps(15, 0.1211);   // level 20 at 222,100, 30 at 788,700, 40 at 2,000,100
 
@@ -868,16 +888,17 @@ public static class Reconstruction
     /// <summary>The orens a level-up grants (the Rewards page).</summary>
     public static int LevelGold(int level) => WorldTuning.Current.Rewards.Levels.GetValueOrDefault(level)?.Gold ?? 0;
 
-    /// <summary>Adds experience and gold; every level gained adds its skill points.</summary>
+    /// <summary>Adds experience and gold; every level gained adds its skill points, once (PointsLevel).</summary>
     public static LocalProfileStore.PlayerState WithExp(LocalProfileStore.PlayerState player, int exp, int gold = 0)
     {
         int total = player.Exp + exp;
-        int levelsGained = LevelForExp(total) - LevelForExp(player.Exp);
+        int paid = player.PointsLevel ?? LevelForExp(player.Exp), reached = LevelForExp(total);
         return player with
         {
             Exp = total,
             Gold = player.Gold + gold,
-            SkillPoints = player.SkillPoints + levelsGained * SkillPointsPerLevel,
+            SkillPoints = player.SkillPoints + (reached > paid ? SkillPointsBetween(paid, reached) : 0),
+            PointsLevel = reached > paid ? reached : player.PointsLevel,
         };
     }
 
@@ -926,7 +947,22 @@ public static class Reconstruction
     // golem 16879 / 1000; frightener up to 24518 / 1000), rounded to whole attack counts. The original tier assets
     // display 0/1/2/3 skulls at tiers 1/4/6/8. World monster rows select those tiers below; the counts remain
     // authored reconstruction tuning, not recovered historical balance. See connection/combat-system-review/EVIDENCE.md §6b.
-    public sealed record DifficultyTier(int Id, int PlayerAttackCount, int EnemyAttackCount);
+    public sealed record DifficultyTier(int Id, int PlayerAttackCount, int EnemyAttackCount)
+    {
+        public int Hp => PlayerAttackCount * 75;
+        public int Hit => 2400 / EnemyAttackCount;
+    }
+
+    /// <summary>The tier a world monster fights at: its skulls 0/1/2/3 show as tiers 1/4/6/8.</summary>
+    public static int SkullTier(int skulls) => skulls switch
+    {
+        0 => 1, 1 => 4, 2 => 6, 3 => 8,
+        _ => throw new InvalidDataException($"Unsupported skull count {skulls}."),
+    };
+
+    /// <summary>A world monster's tier row; null for story monsters, whose graphs set their own HP and damage.</summary>
+    public static DifficultyTier? TierOf(int monsterId) =>
+        WorldBestiary.Of(monsterId) is { } species ? Difficulties.First(t => t.Id == SkullTier(species.Skulls)) : null;
 
     public static readonly IReadOnlyList<DifficultyTier> Difficulties = new DifficultyTier[]
     {
@@ -1005,7 +1041,7 @@ public static class ReconstructionRows
             .Select(skill => J(new Dictionary<string, object> { ["id"] = skill.Id })).ToArray();
         rows["level_ups"] = Enumerable.Range(1, Reconstruction.MaxLevel).Select(level => J(new Dictionary<string, object>
             { ["id"] = level, ["exp_threshold"] = Reconstruction.ExpThreshold(level),
-              ["skill_points"] = level == 1 ? 0 : Reconstruction.SkillPointsPerLevel })).ToArray();
+              ["skill_points"] = Reconstruction.SkillPointsAt(level) })).ToArray();
         rows["effects"] = Reconstruction.Effects.Select(effect => J(new Dictionary<string, object>
             { ["id"] = effect.Id, ["name"] = effect.Name, ["effect_type_id"] = effect.Type })).ToArray();
         rows["skill_to_effect"] = Reconstruction.SkillEffects(policy).Select(ItemEffectRow).ToArray();
@@ -1056,11 +1092,7 @@ public static class ReconstructionRows
                 if (WorldBestiary.Of(monster["id"]!.GetValue<int>()) is { } species)
                 {
                     monster["rarity"] = species.Rarity;
-                    monster["difficulty"] = species.Skulls switch
-                    {
-                        0 => 1, 1 => 4, 2 => 6, 3 => 8,
-                        _ => throw new InvalidDataException($"Unsupported skull count for monster {species.MonsterId}."),
-                    };
+                    monster["difficulty"] = Reconstruction.SkullTier(species.Skulls);
                 }
                 return monster.ToJsonString();
             }).ToArray();

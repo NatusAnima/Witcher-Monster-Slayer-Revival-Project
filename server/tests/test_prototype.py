@@ -784,6 +784,10 @@ class PrototypeTests(unittest.TestCase):
         text = server.logpath.read_text()
         self.assertNotIn(str(lon), text)
         self.assertNotIn(str(lat), text)
+        # The fight log: every fight's CombatDetails with the monster's tier, HP and hit (reports, balance)
+        self.assertRegex(text, r'Fight CombatEndSummonedMonster monster=3 tier=\d hp=\d+ hit=\d+ won=False ')
+        self.assertRegex(text, r'Fight CombatEndSummonedMonster monster=1 tier=\d hp=\d+ hit=\d+ won=True duration=0 strong=0 '
+                               r'fast=0 finishers=2 parries=0 perfectParries=3 deflects=2 aard=0 igni=0 quen=0 bombs=0 properOil=1 effects=\[')
         # After a restart the saved group comes back with its point, in the batch and standalone,
         # and its living monsters can still be fought.
         restarted = self.start('test-fresh', self.RECONSTRUCTED)
@@ -1053,6 +1057,18 @@ class PrototypeTests(unittest.TestCase):
         self.assertEqual(c.rpc(10, I(1) + I(403) + I(0) + I(-1)), b'\0')           # not owned
         # BuyAutoEquipItems (98) has the same request; without shop prices the purchase is refused.
         self.assertEqual(c.rpc(98, I(0) + I(1) + I(205) + I(301)), b'\0')
+
+    def test_boost_scrolls_have_their_own_shop_switch(self):
+        # Tuning shop.boostScrolls sells the Experience and Ingredients Scrolls (6001, 6002); the weather items keep theirs
+        def consumables(**tuning):
+            server = self.start('test-economy', dict(self.RECONSTRUCTED, **self.tuned('revival', **tuning)))
+            with urllib.request.urlopen(f'http://127.0.0.1:{server.http}/staticdata', timeout=1) as response:
+                ids = {r['id'] for r in json.loads(gzip.decompress(response.read()))['shop_bundles']}
+            server.stop()
+            return {i for i in ids if 6000 < i < 6100}
+        self.assertEqual(consumables(), {6001, 6002, 6003, 6004, 6005})
+        self.assertEqual(consumables(**{'shop.boostScrolls': 0}), {6003, 6004, 6005})
+        self.assertEqual(consumables(**{'shop.weatherItems': 0}), {6001, 6002})
 
     def test_shop_and_crafting_from_purchase_to_claimed_potion(self):
         # Revival sells no packs of orens (Tuning shop.orenPacks); the switch brings the original game's back

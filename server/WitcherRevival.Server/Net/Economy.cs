@@ -338,13 +338,14 @@ public static class Economy
 
     public const int ScrollBundle = 5000, ConsumableBundle = 6000;
 
-    /// <summary>Whether the shop offers a bundle: scrolls, weather items and oren packs only while the dashboard sells them, and
-    /// baits a nemeton can answer (with nests.varied, all of them).</summary>
+    /// <summary>Whether the shop offers a bundle: summoning scrolls, weather items, the Experience and Ingredients Scrolls and
+    /// oren packs only while the dashboard sells them, and baits a nemeton can answer (with nests.varied, all of them).</summary>
     public static bool Offered(Bundle bundle) =>
         (WorldNests.Varied || !bundle.Items.Any(i => i.Type == TypeLure && WorldNests.LureById(i.Item) is { Sold: false })) &&
         (OrenPackOf(bundle.Id) is null || WorldTuning.Current.On(WorldTuning.ShopOrenPacks)) &&
         (!bundle.Items.Any(i => i.Type == SummonScrolls.ItemType) || WorldTuning.Current.On(WorldTuning.ShopScrolls)) &&
-        (!bundle.Items.Any(i => i.Type == Consumables.ItemType) || WorldTuning.Current.On(WorldTuning.ShopWeatherItems));
+        bundle.Items.Where(i => i.Type == Consumables.ItemType).All(i => WorldTuning.Current.On(
+            Consumables.ById(i.Item) is { Weather: null } ? WorldTuning.ShopBoostScrolls : WorldTuning.ShopWeatherItems));
 
     /// <summary>Today's daily deals (GetDailyShopBundles 79): three potion, oil or bomb stacks, the same for a
     /// UTC day (Authored rotation).</summary>

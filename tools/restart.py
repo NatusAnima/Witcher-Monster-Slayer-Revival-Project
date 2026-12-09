@@ -14,7 +14,7 @@ One-time setup is in tools/client116/ (extract_packs.py, build_client.py) plus a
 Logs go to scratch/{server,tiles,placement,game}.log (the previous run's as *.prev.log); game.log holds the
 hook's output and Unity errors. Build output, profiles and caches go to local/.
 """
-import argparse, http.client, http.server, os, secrets, shutil, socket, subprocess, sys, threading, time
+import argparse, http.client, http.server, json, os, secrets, shutil, socket, subprocess, sys, threading, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ADB = os.path.join(ROOT, "tools", "platform-tools", "adb.exe" if os.name == "nt" else "adb")
@@ -57,6 +57,29 @@ def start(name, cmd, **kw):
     except OSError:
         pass  # missing, or still held open by an earlier run's process
     return subprocess.Popen(cmd, stdout=open(path, "w"), stderr=subprocess.STDOUT, **kw)
+
+
+def add_events(shipped, working, staged):
+    """Each update's weekly hunts join the working events (as ServerService.addEvents in the app)."""
+    if os.path.isdir(staged) and any(os.path.isdir(os.path.join(staged, d)) for d in os.listdir(staged)):
+        return
+    with open(working, encoding="utf-8") as f:
+        doc = json.load(f)
+    have, now = doc["events"], time.time()
+    tasks = {t["id"] for e in have for t in e["tasks"]}
+    with open(shipped, encoding="utf-8") as f:
+        offered = json.load(f)["events"]
+    added = 0
+    for e in offered:
+        if e["end"] < now or any(t["id"] in tasks for t in e["tasks"]) or any(
+                h["id"] == e["id"] or h["start"] <= e["end"] and e["start"] <= h["end"] for h in have):
+            continue
+        have.append(e)
+        tasks.update(t["id"] for t in e["tasks"])
+        added += 1
+    if added:
+        with open(working, "w", encoding="utf-8") as f:
+            json.dump(doc, f, indent=2)
 
 
 def bundle_hook():
@@ -128,6 +151,8 @@ def main():
             shutil.copytree(os.path.join(SERVER, "WitcherRevival.Server", data), os.path.join(STATE, data))
     shutil.copy(os.path.join(SERVER, "WitcherRevival.Server", "news", "release.json"), os.path.join(STATE, "news"))  # What's new
     shutil.copy(os.path.join(SERVER, "WitcherRevival.Server", "tasks", "trinkets.json"), os.path.join(STATE, "tasks"))  # only gains rows
+    add_events(os.path.join(SERVER, "WitcherRevival.Server", "tasks", "timed.json"), os.path.join(STATE, "tasks", "timed.json"),
+               os.path.join(STATE, "admin", "data", "staged"))
     os.makedirs(WORLD, exist_ok=True)
     if not os.path.exists(os.path.join(WORLD, "world.json")):  # the server's defaults, editable in the panel
         with open(os.path.join(WORLD, "world.json"), "w") as f:

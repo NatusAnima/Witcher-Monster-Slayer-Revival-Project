@@ -227,7 +227,7 @@ public sealed record RewardTables(Dictionary<string, RewardTables.Quest> Quests,
     private static Dictionary<int, Level> VanillaLevels()
     {
         var levels = new Dictionary<int, Level>();
-        for (int level = 2; level <= Reconstruction.MaxLevel; level++)
+        for (int level = 2; level <= Reconstruction.HighestLevel; level++)
         {
             bool big = level is 10 or 20 or 25 or 30 or 40;
             var items = new List<Item> { I(ItemKinds.Potions, 201, 5), I(ItemKinds.Oils, Reconstruction.BasicOilId, big ? 5 : 3),
@@ -240,10 +240,11 @@ public sealed record RewardTables(Dictionary<string, RewardTables.Quest> Quests,
         return levels;
     }
 
-    /// <summary>Revival: the vanilla rewards, 100 orens a level (250 every fifth) and a summoning scroll every fifth level.</summary>
-    private static Dictionary<int, Level> RevivalLevels() => VanillaLevels().ToDictionary(p => p.Key, p => p.Key % 5 == 0
-        ? new Level(250, [.. p.Value.Items, I(ItemKinds.SummoningScrolls, SummonScrolls.Basic)])
-        : new Level(100, p.Value.Items));
+    /// <summary>Revival: the vanilla rewards, 100 orens a level (250 every fifth) and a summoning scroll every fifth level;
+    /// past 40 (Tuning xp.maxLevel) no orens.</summary>
+    private static Dictionary<int, Level> RevivalLevels() => VanillaLevels().ToDictionary(p => p.Key, p =>
+        new Level(p.Key > Reconstruction.OriginalMaxLevel ? 0 : p.Key % 5 == 0 ? 250 : 100,
+            p.Key % 5 == 0 ? [.. p.Value.Items, I(ItemKinds.SummoningScrolls, SummonScrolls.Basic)] : p.Value.Items));
 
     // ── Checks and draws ────────────────────────────────────────────────────────────────────────
 
@@ -280,13 +281,13 @@ public sealed record RewardTables(Dictionary<string, RewardTables.Quest> Quests,
         if (t.DailyPool.Length > 128) throw new InvalidDataException("The daily pool holds at most 128 items.");
         foreach (var row in t.DailyPool)
         {
-            if (row is null || !KnownItem(row.Kind, row.Id) || row.Weight is < 0 or > 10_000 || row.MinLevel is < 1 or > Reconstruction.MaxLevel)
-                throw new InvalidDataException($"Daily pool: {row?.Kind} {row?.Id} is unknown, or its weight (0-10000) or level (1-40) is wrong.");
+            if (row is null || !KnownItem(row.Kind, row.Id) || row.Weight is < 0 or > 10_000 || row.MinLevel is < 1 or > Reconstruction.HighestLevel)
+                throw new InvalidDataException($"Daily pool: {row?.Kind} {row?.Id} is unknown, or its weight (0-10000) or level (1-99) is wrong.");
         }
         foreach (var (level, reward) in t.Levels)
         {
-            if (level is < 2 or > Reconstruction.MaxLevel || reward is null || reward.Gold is < 0 or > 100_000)
-                throw new InvalidDataException($"Level {level}: levels are 2-40 and orens 0-100000.");
+            if (level is < 2 or > Reconstruction.HighestLevel || reward is null || reward.Gold is < 0 or > 100_000)
+                throw new InvalidDataException($"Level {level}: levels are 2-99 and orens 0-100000.");
             Items(reward.Items, $"Level {level}");
             if (reward.Items.Length == 0)
                 throw new InvalidDataException($"Level {level}: give at least one item (the game's level-up window waits for one).");
